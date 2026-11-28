@@ -55,7 +55,12 @@ internal sealed class CompanionWindow : Form
             core.Settings.IsStatusBarEnabled=false;core.Settings.AreDevToolsEnabled=false;
             await ProviderClipboard.Attach(core,()=>Up&&ContainsFocus);
             core.NavigationStarting+=(_,e)=>{if(!e.Uri.StartsWith(Address,StringComparison.Ordinal))e.Cancel=true;};
-            core.NewWindowRequested+=(_,e)=>e.Handled=true;
+            CompanionLinks.Attach(core,Address,()=>Up&&ContainsFocus,url=>{
+                try{using var opened=Process.Start(new ProcessStartInfo(url){UseShellExecute=true});}
+                catch(System.ComponentModel.Win32Exception){
+                    MessageBox.Show(this,"Open ploofy.ai in your browser to get an API key.",ModIdentity.Name);
+                }
+            });
             core.ProcessFailed+=(_,e)=>{
                 if(!ending&&e.ProcessFailedKind is CoreWebView2ProcessFailedKind.BrowserProcessExited or CoreWebView2ProcessFailedKind.RenderProcessExited or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive)
                     Close();

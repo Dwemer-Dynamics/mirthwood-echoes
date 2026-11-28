@@ -11,19 +11,23 @@ internal static class Program
         using var form=new Form{Text="Mirthwood: Echoes · clipboard test",Width=920,Height=720,ShowInTaskbar=false};
         using var view=new WebView2{Dock=DockStyle.Fill};form.Controls.Add(view);
         string folder=Path.GetFullPath(args[0]);Directory.CreateDirectory(folder);int exit=1;
+        string? assets=args.Length>1?Path.GetFullPath(args[1]):null;
         form.Shown+=async (_,_)=>{
             try{
                 var env=await CoreWebView2Environment.CreateAsync(null,Path.Combine(folder,"webview"));
                 await view.EnsureCoreWebView2Async(env);var core=view.CoreWebView2;
                 await ProviderClipboard.Attach(core,()=>form.Visible&&form.ContainsFocus);
+                var opened=new List<string>();
+                CompanionLinks.Attach(core,"http://127.0.0.1:17841/",()=>form.Visible&&form.ContainsFocus,opened.Add);
                 var writes=0;
                 core.AddWebResourceRequestedFilter("*",CoreWebView2WebResourceContext.All);
                 core.WebResourceRequested+=(_,e)=>{
                     if(e.Request.Method is "PUT" or "POST"){writes++;e.Response=env.CreateWebResourceResponse(Stream.Null,405,"Read-only test","");}
-                    else if(new Uri(e.Request.Uri).AbsolutePath=="/api/providers/openrouter"){
-                        var sampleProfile=new{defaultModel="echoes-test-model",conversation="",memory="",hasKey=false,endpoint="https://openrouter.ai/api/v1/chat/completions"};
-                        var body=new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(sampleProfile));
-                        e.Response=env.CreateWebResourceResponse(body,200,"OK","Content-Type: application/json");
+                    else {
+                        var path=new Uri(e.Request.Uri).AbsolutePath;
+                        if(path=="/api/providers/openrouter")
+                            e.Response=FixtureJson(env,new{defaultModel="echoes-test-model",conversation="",memory="",hasKey=false,endpoint="https://openrouter.ai/api/v1/chat/completions"});
+                        else if(assets!=null)e.Response=FixturePage(env,assets,path);
                     }
                 };
                 core.Navigate("http://127.0.0.1:17841/#providers");form.Activate();view.Focus();
@@ -32,8 +36,14 @@ internal static class Program
                     throw new Exception("Clipboard assertion failed: "+expression);
                 }
                 await Until("!!document.querySelector('#default-model')");
+                if(assets!=null){
+                    await Until("document.querySelector('#default-model').value==='swift' && document.activeElement?.id==='start-game'");
+                    await CheckHeaderLink(core,opened);
+                    using var header=File.Create(Path.Combine(folder,"ploofy-header.png"));
+                    await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,header);
+                }
                 await core.ExecuteScriptAsync("const picker=document.querySelector('main select');picker.value='openrouter';picker.dispatchEvent(new Event('change'));");
-                await Until("!!document.querySelector('#provider-key')");
+                await Until("document.querySelector('#default-model')?.value==='echoes-test-model' && !!document.querySelector('#provider-key')");
                 const string sample=PasteFixture.Sample;
                 var cases=new List<string>();
                 foreach(string field in new[]{"provider-key","default-model"})
@@ -54,12 +64,59 @@ internal static class Program
                 await core.ExecuteScriptAsync("const model=document.getElementById('default-model');model.value='echoes-test-model';model.dispatchEvent(new Event('input'));model.blur();");
                 using(var image=File.Create(Path.Combine(folder,"provider-fields.png")))
                     await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,image);
-                File.WriteAllText(Path.Combine(folder,"paste.json"),JsonSerializer.Serialize(new{passed=cases,masked=true,networkWrites=writes,privateClipboardReads=PasteFixture.Reads}));
+                File.WriteAllText(Path.Combine(folder,"paste.json"),JsonSerializer.Serialize(new{passed=cases,masked=true,networkWrites=writes,privateClipboardReads=PasteFixture.Reads,externalLinks=opened}));
                 Console.WriteLine(string.Join(Environment.NewLine,cases));exit=0;
             }catch(Exception e){Console.Error.WriteLine(e.Message);}
             finally{form.Close();}
         };
         Application.Run(form);return exit;
+    }
+
+    static CoreWebView2WebResourceResponse FixtureJson(CoreWebView2Environment env, object value)=>
+        env.CreateWebResourceResponse(new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(value)),200,"OK","Content-Type: application/json");
+
+    static CoreWebView2WebResourceResponse FixturePage(CoreWebView2Environment env,string assets,string path)
+    {
+        if(path=="/api/options")return FixtureJson(env,new{provider="ploofy"});
+        if(path=="/api/providers")return FixtureJson(env,new[]{new{id="ploofy",name="Ploofy"},new{id="openrouter",name="OpenRouter"}});
+        if(path=="/api/providers/ploofy")return FixtureJson(env,new{defaultModel="swift",conversation="",memory="",hasKey=false});
+        var resource=path switch {
+            "/"=>("index.html","text/html; charset=utf-8"),
+            "/style.css"=>("style.css","text/css"),
+            "/app.js"=>("app.js","application/javascript"),
+            "/journal.js"=>("journal.js","application/javascript"),
+            "/echoes-wreath.png"=>("echoes-wreath.png","image/png"),
+            "/valley.webp"=>("valley.webp","image/webp"),
+            _=>("", "")
+        };
+        return resource.Item1=="" ? env.CreateWebResourceResponse(Stream.Null,404,"Fixture route unavailable","")
+            : env.CreateWebResourceResponse(File.OpenRead(Path.Combine(assets,resource.Item1)),200,"OK","Content-Type: "+resource.Item2);
+    }
+
+    static async Task CheckHeaderLink(CoreWebView2 core,List<string> opened)
+    {
+        const string link="document.querySelector('.mast .ploofy-key')";
+        var url=JsonSerializer.Deserialize<string>(await core.ExecuteScriptAsync(link+".href"));
+        if(url!=CompanionLinks.PloofyKeyUrl)throw new Exception("The header link does not match the allowlisted signup address.");
+
+        await core.ExecuteScriptAsync(link+".click()");
+        await core.ExecuteScriptAsync("window.open("+JsonSerializer.Serialize(url)+");window.open('https://example.invalid/')");
+        await Task.Delay(200);
+        if(opened.Count!=0)throw new Exception("A scripted click or pop-up opened an external browser.");
+
+        async Task Click()
+        {
+            var position=JsonSerializer.Deserialize<double[]>(await core.ExecuteScriptAsync(
+                "(()=>{const r="+link+".getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()"))!;
+            foreach(var type in new[]{"mousePressed","mouseReleased"})
+                await core.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent",JsonSerializer.Serialize(
+                    new{type,x=position[0],y=position[1],button="left",clickCount=1}));
+        }
+
+        await Click();
+        for(int i=0;i<40&&opened.Count==0;i++)await Task.Delay(50);
+        if(opened.Count!=1||opened[0]!=url)throw new Exception("The Ploofy key link did not open the expected address.");
+        Console.WriteLine("Ploofy header link opens only the allowlisted address from a user click.");
     }
 }
 

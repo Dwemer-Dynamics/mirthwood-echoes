@@ -1,6 +1,12 @@
 'use strict';
 const main = document.querySelector('main');
 const notice = document.querySelector('#notice');
+document.querySelector('.ploofy-key')?.addEventListener('click', event => {
+  const companion = window.chrome?.webview;
+  if (!companion) return;
+  event.preventDefault();
+  if (event.isTrusted) companion.postMessage('openPloofyKey');
+});
 let pageGeneration = 0, notifyTimer, currentSave = '', currentActor = '';
 function tell(text) { notice.textContent = text; clearTimeout(notifyTimer); notifyTimer = setTimeout(() => notice.textContent = '', 5000); }
 function el(tag, className, text) {
