@@ -32,3 +32,10 @@ jobs:
                   or not re.fullmatch(r"\d+\.\d+\.\d+", identity.findtext("Version", ""))):
               raise SystemExit("Check the shared Echoes module and server identity.")
           PY
+      - name: Check the release plan for the target channel
+        run: |
+          case "$GITHUB_BASE_REF" in
+            mirthwood-echoes) python3 scripts/release-plan.py mirthwood-echoes ;;
+            dev) python3 scripts/release-plan.py dev --beta 1 ;;
+            *) if python3 scripts/release-plan.py unstable; then exit 1; fi ;;
+          esac
