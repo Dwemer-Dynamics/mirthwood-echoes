@@ -1,8 +1,8 @@
 # Mirthwood: Echoes
 
-Double-click **Mirthwood: Echoes** on the Windows desktop to open its Web UI. **Start Game** is selected when the window opens. Click it or press **Enter** to start the Echoes backend, verify the module and launch Mirthwood through Steam. For journal or settings access before playing, use the **Server** switch.
+Double-click **Mirthwood: Echoes** on the Windows desktop to open its Web UI. On DwemerDistro the shortcut opens the page in your default browser, and you can also open http://127.0.0.1:17841/ directly. On a distro with systemd the shortcut opens the desktop companion window. **Start Game** is selected when the page opens. Click it or press **Enter** to start the Echoes backend, verify the module and hand the page Mirthwood's Steam link. Your browser may ask before opening Steam. For journal or settings access before playing, use the **Server** switch.
 
-Keep the companion window open behind the game while playing. **Exit** and the window’s **×** close Echoes and stop both its Web UI and backend. Minimizing suspends both. Restoring the window reopens the Web UI and resumes a previously running backend. The desktop window owns the session, including when the local interface is also open in a browser. [Local Web UI while the companion is open](http://127.0.0.1:17841).
+On DwemerDistro the page starts with the distro and stops at its shutdown. Closing the browser tab leaves it running. **Exit** switches the Echoes backend off and keeps the page available. Root runs `python3 -I -B /opt/mirthwood-echoes/current/echoes-runtime.py web start|stop|status`. The separate `capabilities` command of the same helper reports whether the distro supports the web page. The desktop companion window remains available for distros with systemd. While it is open it owns the session, and the web page waits until it closes.
 
 Choose a provider and enter a default model under **LLM Provider / Models**. Conversation and memory overrides inherit the provider’s default when blank. NanoGPT, OpenRouter and Ollama Cloud use their own API keys. OpenAI-compatible accepts a full chat completions URL. **Codex subscription** uses the official app-server. Choose **Windows Codex** to use the ChatGPT sign-in in the Windows Codex app, or **Echoes service account** for a separate login in WSL. The Windows choice opens a temporary dialogue session in the user's installed Codex app through standard input and output. To sign in to the WSL account, run the following in Windows.
 
@@ -70,9 +70,9 @@ Echoes records a recurring tendency when one social direction leads on three sep
 
 ## Installing or updating the server
 
-Install Mirthwood through Steam on Windows x64. The desktop companion uses the .NET 10 Windows Desktop Runtime and Microsoft Edge WebView2 Runtime. Echoes runs its backend in a prepared WSL distro with systemd, the .NET 10 ASP.NET Core Runtime and PostgreSQL. The updater defaults to `ReignServer`. Use `-Distro` to select a different prepared distro.
+Install Mirthwood through Steam on Windows x64. The web page needs only a browser. The optional desktop companion uses the .NET 10 Windows Desktop Runtime and Microsoft Edge WebView2 Runtime. Echoes runs its backend in a prepared WSL distro, either DwemerDistro or a distro with systemd, the .NET 10 ASP.NET Core Runtime and PostgreSQL. The updater defaults to `ReignServer`. Use `-Distro` to select a different prepared distro.
 
-Extract the **Mirthwood-Echoes-Server** release, open PowerShell in the extracted folder and run `.\Update-Server.ps1`. The updater discovers the game in your Steam libraries, installs the matching server and creates the **Mirthwood: Echoes** desktop shortcut. On first launch, open the shortcut, turn on **Server** and select your sign-in and conversation model under **LLM Provider / Models**. Then choose **Start Game**. For subsequent sessions you can start directly from the selected **Start Game** button.
+Extract the **Mirthwood-Echoes-Server** release, open PowerShell in the extracted folder and run `.\Update-Server.ps1`. The updater discovers the game in your Steam libraries, installs the matching server, asks it which runtime the distro supports and creates the **Mirthwood: Echoes** desktop shortcut. On DwemerDistro the installer starts the web page and the shortcut opens it in your default browser. With systemd the shortcut opens the desktop companion, as before. On first launch, open the shortcut, turn on **Server** and select your sign-in and conversation model under **LLM Provider / Models**. Then choose **Start Game**. For subsequent sessions you can start directly from the selected **Start Game** button.
 
 Releases come in two channels. **Main** releases are tagged `vX.Y.Z`. **Beta** releases are GitHub prereleases tagged `vX.Y.Z-beta.N` that carry changes for testing before they reach Main. The DwemerDistro launcher can install either channel from its ECHOES panel.
 
@@ -83,7 +83,7 @@ The updater retains the in-place migration from the earlier **Mirthwood AI** ins
 | Installation component | Echoes identifier |
 | --- | --- |
 | WSL service | `mirthwood-echoes.service` |
-| Local Web UI console | Window-owned transient `mirthwood-echoes-console.service` on loopback port 17841. The backend uses 17842. Both stop when the window closes. |
+| Local Web UI console | `mirthwood_echoes_console` on loopback port 17841. The backend uses 17842 as `mirthwood_echoes`. On DwemerDistro a root supervisor runs both from distro startup to shutdown. With systemd the companion window's transient `mirthwood-echoes-console.service` stops both when the window closes. |
 | Database, database role and Linux user | `mirthwood_echoes` |
 | Server release and state directories | `/opt/mirthwood-echoes` and `/var/lib/mirthwood-echoes` |
 | BepInEx and Harmony ID | `mirthwood.echoes` |
@@ -96,7 +96,7 @@ The server carries the compiled BepInEx plugin and the required loader files fro
 
 | Component | Responsibility |
 | --- | --- |
-| Windows companion | Display the Web UI with the installed Microsoft Edge WebView2 runtime, own the WSL session, and open Steam app 2272900 on Start Game |
+| Windows companion (optional) | Display the Web UI with the installed Microsoft Edge WebView2 runtime, own the WSL session, and open Steam app 2272900 on Start Game. The default browser page opens the same Steam link itself. |
 | BepInEx module | Observe native social and work events, report the calendar, open the selected resident’s Talk editor and apply the native reaction once |
 | WSL backend | Index saves read-only, maintain the module, retrieve character context, receive one streamed model result and journal the spoken reply and promises |
 | Local web console | Serve the journal interface and expose the fixed Echoes service and module controls |

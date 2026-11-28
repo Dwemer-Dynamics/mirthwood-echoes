@@ -29,12 +29,15 @@ old_config=$(config_hash)
 runtime(){ /usr/bin/python3 -I -B "$base/current/echoes-runtime.py" "$@"; }
 session_live(){ [ -e /run/mirthwood-echoes/session.lock ] && ! flock -n /run/mirthwood-echoes/session.lock true; }
 backend_was_on=''
+web_was_on=''
 # The previous release enabled two boot services. The new console exists only while its Windows window holds a pipe.
 old_console="/etc/systemd/system/$console"
 if [ -z "$systemd" ]; then
     # Never start every PostgreSQL cluster through the init script; the distro's own cluster must already be online.
     runuser -u postgres -- psql -Atqc 'SELECT 1' >/dev/null 2>&1 || { echo "PostgreSQL is not running in this distro. Start DwemerDistro's database, then try again." >&2;exit 1; }
     if [ -f "$base/current/echoes-runtime.py" ] && runtime backend status >/dev/null 2>&1; then backend_was_on=1;fi
+    # A helper from before the browser runtime rejects the web command, so its release had no web page running.
+    if [ -f "$base/current/echoes-runtime.py" ] && runtime web status >/dev/null 2>&1; then web_was_on=1;fi
 elif [ -e "$old_console" ]; then
     grep -Fqx 'ExecStart=/usr/bin/python3 -B /opt/mirthwood-echoes/web-control.py' "$old_console" || { echo "Unrecognized Echoes console unit." >&2;exit 1; }
     systemctl stop "$unit"
@@ -137,6 +140,12 @@ rollback(){
         done
         activate "$previous"
         if [ -n "$systemd" ]; then systemctl daemon-reload || true
+        # The web page was running: bring it back, with its backend if that was on, on the previous release.
+        elif [ -n "$web_was_on" ]; then
+            if runtime web start; then
+                if [ -n "$backend_was_on" ]; then runtime backend start || echo "The Echoes server could not be restarted. Use the server switch." >&2;fi
+            else echo "The Echoes web page could not be restarted." >&2
+            fi
         # The open companion had its backend on: bring it back on the previous release.
         elif [ -n "$backend_was_on" ] && session_live; then runtime backend start || echo "The Echoes server could not be restarted. Use the server switch." >&2
         fi
@@ -153,6 +162,12 @@ else
         --setenv=HOME="$state" --setenv=MIRTHWOOD_ECHOES_STATE="$state" --setenv=DOTNET_PROCESSOR_COUNT=2 \
         /usr/bin/dotnet "$release/Mirthwood.Echoes.Server.dll" --prepare-install || rollback
 fi
+elif [ -n "$web_was_on" ]; then
+    # Stop the page and its backend, migrate the new release without listeners, then serve it again.
+    runtime web stop || rollback
+    runtime prepare || rollback
+    runtime web start || rollback
+    if [ -n "$backend_was_on" ]; then runtime backend start || echo "The Echoes server could not be restarted. Use the server switch." >&2;fi
 elif [ -n "$backend_was_on" ] && session_live; then
     # The open companion owns its running backend. Restart it on the new release.
     runtime backend stop || rollback
@@ -165,6 +180,10 @@ else
     if [ -n "$backend_was_on" ]; then runtime backend stop;fi
     # Migrate storage and reconcile the game module without opening either HTTP listener.
     runtime prepare || rollback
+    # Leave the web page available for immediate use, unless a companion window owns the session.
+    if session_live; then echo "A Mirthwood: Echoes companion window is open. Close it, then run DwemerDistro startup or this update to serve the web page." >&2
+    else runtime web start || rollback
+    fi
 fi
 rm -f /var/lib/.mirthwood-echoes-identity-upgrade
 # Keep the running release and one prior release. Only installer-named hashes qualify.

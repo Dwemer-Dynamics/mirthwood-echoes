@@ -1,4 +1,7 @@
-"""Local Web UI and switches for the Echoes backend (a fixed systemd unit, or the runtime helper without systemd)."""
+"""Local Web UI and switches for the Echoes backend (a fixed systemd unit, or the runtime helper without systemd).
+
+--desktop serves the companion window, which owns stdin and launches Steam. --browser serves an ordinary loopback page
+supervised by the root runtime helper; it has no Windows bridge, so Start Game hands the Steam URL to the page."""
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import hashlib
@@ -21,6 +24,8 @@ SYSTEMCTL = "/usr/bin/systemctl"
 DIRECT = os.environ.get("MIRTHWOOD_ECHOES_RUNTIME") == "direct"
 RUNTIME = ["/usr/bin/python3","-I","-B","/opt/mirthwood-echoes/current/echoes-runtime.py","backend"]
 BACKEND = 17842
+BROWSER = sys.argv[1:] == ["--browser"]
+STEAM = "steam://rungameid/2272900"
 SWITCH = threading.Lock()
 STATIC = {"": ("index.html","text/html"), "index.html": ("index.html","text/html"), "app.js": ("app.js","text/javascript"),
           "journal.js": ("journal.js","text/javascript"), "style.css": ("style.css","text/css"), "valley.webp": ("valley.webp","image/webp"),
@@ -65,6 +70,8 @@ class DesktopWindow:
         except (BrokenPipeError,OSError):self.closing.set()
 
     def game(self):
+        if BROWSER:  # A browser cannot see the game process, so the page never claims that Mirthwood is running.
+            return {"state":"unknown" if game_present() else "missing","error":"","bridge":False}
         with self.lock:
             if self.pending_until and time.monotonic()>=self.pending_until:
                 self.pending_until=0.
@@ -101,6 +108,15 @@ class DesktopWindow:
             self.closing.set();server.shutdown()
 
 window=DesktopWindow()
+
+def game_present():
+    return GAME is not None and (GAME/"Mirthwood.exe").is_file()
+
+def runtime_info():
+    manifest=json.loads((APP/"bundle/manifest.json").read_text())
+    return {"application":"mirthwood-echoes","contract":1,"mode":"browser" if BROWSER else "desktop",
+            "release":APP.resolve().name,"version":manifest["version"],"channel":manifest.get("channel","main"),
+            "label":manifest.get("release",manifest["version"]),"game":"present" if game_present() else "missing","bridge":not BROWSER}
 
 def check_module():
     backend_ready()
@@ -180,6 +196,8 @@ class Handler(BaseHTTPRequestHandler):
                 length=int(self.headers.get("Content-Length",0))
                 if not 0<=length<=32768:self.reply(413,{"error":"Request too large."});return
                 body=self.rfile.read(length)
+            if path=="/api/control/runtime" and self.command=="GET":
+                self.reply(200,runtime_info());return
             if path=="/api/control" and self.command=="GET":
                 self.reply(200,{"running":running(),"release":APP.resolve().name,"module":module_status(),"game":window.game()});return
             if path=="/api/control/game" and self.command=="GET":
@@ -187,6 +205,10 @@ class Handler(BaseHTTPRequestHandler):
                 if urlsplit(self.path).query=="session":
                     state.update(running=running(),release=APP.resolve().name)
                 self.reply(200,state);return
+            if path=="/api/control/exit" and self.command=="POST" and BROWSER:
+                # The page stays available; Exit switches the Echoes server off.
+                with SWITCH:switch("stop")
+                self.reply(200,{"closing":False,"running":running(),"mode":"browser"});return
             if path=="/api/control/exit" and self.command=="POST":
                 window.closing.set()
                 try:self.reply(200,{"closing":True})
@@ -202,8 +224,10 @@ class Handler(BaseHTTPRequestHandler):
                         switch("start" if desired else "stop")
                         if desired:backend_ready()
                         self.reply(200,{"running":running()});return
-                    was_on=running()
                     launching=path.endswith("/game")
+                    if launching and BROWSER and not game_present():
+                        self.reply(409,{"error":"Mirthwood is not installed. Echoes works without it; install the game, then reinstall Echoes to connect it.","state":"missing"});return
+                    was_on=running()
                     keep_running=was_on
                     try:
                         if not was_on:switch("start")
@@ -213,6 +237,9 @@ class Handler(BaseHTTPRequestHandler):
                             if result.get("status")!="ready" and not (game["state"]=="running" and result.get("status")=="waiting_for_game_exit"):
                                 self.reply(409,{"error":result.get("detail","The game module is unavailable.")});return
                             if window.closing.is_set():self.reply(503,{"error":"The companion is closing."});return
+                            if BROWSER:
+                                keep_running=True
+                                self.reply(200,{"state":"launch","launch":STEAM,"bridge":False});return
                             window.launch();keep_running=True
                             self.reply(200,window.game());return
                     finally:
@@ -235,9 +262,9 @@ class Handler(BaseHTTPRequestHandler):
     do_GET=do_PUT=do_POST=handle_request
 
 if __name__=="__main__":
-    if sys.argv[1:]!=["--desktop"]:raise SystemExit("Open the Mirthwood: Echoes desktop companion.")
+    if sys.argv[1:] not in (["--desktop"],["--browser"]):raise SystemExit("Start Mirthwood: Echoes with its runtime helper.")
     with ThreadingHTTPServer(("127.0.0.1",17841),Handler) as server:
-        threading.Thread(target=window.watch,args=(server,),daemon=True).start()
+        if not BROWSER:threading.Thread(target=window.watch,args=(server,),daemon=True).start()
         window.notify("ready")
         try:server.serve_forever(poll_interval=.1)
         finally:
