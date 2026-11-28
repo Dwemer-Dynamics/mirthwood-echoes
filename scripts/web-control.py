@@ -19,7 +19,8 @@ SYSTEMCTL = "/usr/bin/systemctl"
 BACKEND = 17842
 SWITCH = threading.Lock()
 STATIC = {"": ("index.html","text/html"), "index.html": ("index.html","text/html"), "app.js": ("app.js","text/javascript"),
-          "journal.js": ("journal.js","text/javascript"), "style.css": ("style.css","text/css"), "valley.webp": ("valley.webp","image/webp")}
+          "journal.js": ("journal.js","text/javascript"), "style.css": ("style.css","text/css"), "valley.webp": ("valley.webp","image/webp"),
+          "echoes-wreath.png": ("echoes-wreath.png","image/png")}
 
 def running():
     return subprocess.run([SYSTEMCTL,"is-active","--quiet",UNIT],check=False).returncode == 0
