@@ -113,9 +113,12 @@ if(!('EchoesDesktopLabel' -as [type])){
   Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
+using System.Text;
 public static class EchoesDesktopLabel {
   [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
   public static extern bool WritePrivateProfileString(string section,string key,string value,string path);
+  [DllImport("kernel32.dll", CharSet=CharSet.Unicode)]
+  public static extern uint GetPrivateProfileString(string section,string key,string fallback,StringBuilder value,uint size,string path);
   [DllImport("shell32.dll", CharSet=CharSet.Unicode)]
   public static extern void SHChangeNotify(int change,uint flags,string first,IntPtr second);
 }
@@ -132,15 +135,15 @@ $desktopInfo=Get-Item -LiteralPath $desktop -Force
 $desktopInfo.Attributes=$desktopInfo.Attributes -bor [IO.FileAttributes]::ReadOnly
 [EchoesDesktopLabel]::SHChangeNotify(0x2000,5,$link,[IntPtr]::Zero)
 [EchoesDesktopLabel]::SHChangeNotify(0x1000,5,$desktop,[IntPtr]::Zero)
-$labelDeadline=[datetime]::UtcNow.AddSeconds(8)
-do{
-  $explorer=New-Object -ComObject Shell.Application
-  $folder=$explorer.Namespace($desktop)
-  $item=$folder.ParseName([IO.Path]::GetFileName($link))
-  if($item -and $item.Name -ceq $displayName){break}
-  Start-Sleep -Milliseconds 250
-}while([datetime]::UtcNow -lt $labelDeadline)
-if(!$item -or $item.Name -cne $displayName){throw 'Explorer did not report the expected shortcut label.'}
+# Completion depends on the saved label and shortcut, not on Explorer refreshing its cache.
+$savedLabel=New-Object Text.StringBuilder 512
+[void][EchoesDesktopLabel]::GetPrivateProfileString('LocalizedFileNames',[IO.Path]::GetFileName($link),'',$savedLabel,512,$ini)
+if($savedLabel.ToString() -cne $displayName){throw 'Could not verify the saved shortcut display name.'}
+if(!(Get-Item -LiteralPath $desktop -Force).Attributes.HasFlag([IO.FileAttributes]::ReadOnly)){throw 'Could not mark the desktop folder for its display names.'}
+$installedShortcut=$shell.CreateShortcut($link)
+if($installedShortcut.TargetPath -ne $exe -or $installedShortcut.IconLocation -ne $iconLocation -or (Get-FileHash -LiteralPath $icon).Hash -ne $iconHash){throw 'Could not verify the Echoes desktop shortcut.'}
+try{$item=(New-Object -ComObject Shell.Application).Namespace($desktop).ParseName([IO.Path]::GetFileName($link))}catch{$item=$null}
+if(!$item -or $item.Name -cne $displayName){Write-Host "The desktop label is saved; Explorer will show $displayName after it refreshes."}
 if(Test-PlayLink $previousLink $launcherRoot 'Mirthwood.Echoes.Play.exe'){Remove-Item -LiteralPath $previousLink}
 if(Test-PlayLink $legacyLink $legacyRoot 'Mirthwood.Play.exe'){Remove-Item -LiteralPath $legacyLink}
 # Old launchers are generated files. Verify the foundation installer's fingerprints
