@@ -54,25 +54,33 @@ $displayName=$manifest.name
 $launcherRoot=Join-Path $env:LOCALAPPDATA 'MirthwoodEchoes\Play'
 $legacyRoot=Join-Path $env:LOCALAPPDATA 'MirthwoodAI\Play'
 $desktop=[Environment]::GetFolderPath('DesktopDirectory')
-# The shortcut opens the loopback web page in the default browser. The companion stays installed for compatibility.
+# A browser-capable distro gets an Internet Shortcut to the loopback page. A systemd distro keeps the companion shortcut.
+# The installed helper's capabilities report decides; the companion files are deployed in both cases.
 $webAddress='http://127.0.0.1:17841/'
-$link=Join-Path $desktop 'Mirthwood Echoes.url'
+$webLink=Join-Path $desktop 'Mirthwood Echoes.url'
 $companionLink=Join-Path $desktop 'Mirthwood Echoes.lnk'
 $previousLink=Join-Path $desktop 'Play Mirthwood - Echoes.lnk'
 $legacyLink=Join-Path $desktop 'Play Mirthwood AI.lnk'
 $shell=New-Object -ComObject WScript.Shell
-function Test-PlayLink([string]$path,[string]$root,[string]$exe){
-  if(!(Test-Path -LiteralPath $path -PathType Leaf)){return $false}
-  $target=$shell.CreateShortcut($path).TargetPath
-  if(!$target -or [IO.Path]::GetFileName($target) -ne $exe){return $false}
-  $dir=[IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($target))
+# True when a file is $name in $root or in one of its generation folders.
+function Test-Generated([string]$file,[string]$root,[string]$name){
+  if(!$file -or [IO.Path]::GetFileName($file) -ne $name){return $false}
+  try{$dir=[IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($file))}catch{return $false}
   return $dir -eq $root -or ([IO.Path]::GetDirectoryName($dir) -eq $root -and [IO.Path]::GetFileName($dir) -match '^[0-9A-F]{24}$')
 }
-function Test-WebLink([string]$path){
-  (Test-Path -LiteralPath $path -PathType Leaf) -and (@(Get-Content -LiteralPath $path) -ccontains "URL=$webAddress")
+function Test-PlayLink([string]$path,[string]$root,[string]$exe){
+  if(!(Test-Path -LiteralPath $path -PathType Leaf)){return $false}
+  Test-Generated $shell.CreateShortcut($path).TargetPath $root $exe
 }
-if((Test-Path -LiteralPath $link) -and !(Test-WebLink $link)){
-  throw "A different shortcut already uses $link."
+function Test-CompanionLink([string]$path){
+  (Test-PlayLink $path $launcherRoot 'Mirthwood.Echoes.Play.exe') -or (Test-PlayLink $path $legacyRoot 'Mirthwood.Play.exe')
+}
+# An Echoes Internet Shortcut opens the page and takes its icon from an Echoes launcher generation.
+function Test-WebLink([string]$path){
+  if(!(Test-Path -LiteralPath $path -PathType Leaf)){return $false}
+  $lines=@(Get-Content -LiteralPath $path)
+  $icons=@($lines | Where-Object { $_ -clike 'IconFile=*' })
+  ($lines -ccontains "URL=$webAddress") -and $icons.Count -eq 1 -and (Test-Generated $icons[0].Substring(9) $launcherRoot 'mirthwood-echoes.ico')
 }
 $sourceRoot=(Get-Item -LiteralPath (Join-Path $Package 'launcher')).FullName
 $iconName='mirthwood-echoes.ico'
@@ -84,6 +92,20 @@ $linuxPackage=Mounted $Package
 $linuxGame=if($GameDir){Mounted $GameDir}else{'--no-game'}
 wsl.exe -d $Distro -u root --exec /bin/sh "$linuxPackage/install-service.sh" $linuxPackage $linuxGame (Mounted $SaveDir)
 if($LASTEXITCODE){throw 'The server update failed.'}
+# Ask the installed helper which runtime this distro supports. Nothing on the desktop changes until the report is valid.
+$capabilityText=@(wsl.exe -d $Distro -u root --exec /usr/bin/python3 -I -B /opt/mirthwood-echoes/current/echoes-runtime.py capabilities) -join "`n"
+$capabilityCode=$LASTEXITCODE
+$capabilities=$null
+if(!$capabilityCode){try{$capabilities=$capabilityText | ConvertFrom-Json}catch{$capabilities=$null}}
+if(!$capabilities -or $capabilities.application -cne 'mirthwood-echoes' -or ($capabilities.contract -isnot [int] -and $capabilities.contract -isnot [long]) -or $capabilities.contract -ne 1 -or
+   $capabilities.web -isnot [bool] -or $capabilities.systemd -isnot [bool]){
+  throw "The server was installed, but its runtime capabilities report could not be read (exit $capabilityCode). The desktop shortcut was left unchanged. Run Update-Server.ps1 again."
+}
+$browser=$capabilities.web -and !$capabilities.systemd
+if($browser){$link=$webLink;$otherLink=$companionLink}else{$link=$companionLink;$otherLink=$webLink}
+if((Test-Path -LiteralPath $link) -and !$(if($browser){Test-WebLink $link}else{Test-CompanionLink $link})){
+  throw "The server was installed, but a different shortcut already uses $link. Move it and run Update-Server.ps1 again."
+}
 $sourceFiles=@(Get-ChildItem -LiteralPath $sourceRoot -File -Recurse | Where-Object Extension -notin @('.pdb','.xml') | Sort-Object FullName)
 $fileHashes=($sourceFiles | ForEach-Object { $_.FullName.Substring($sourceRoot.Length+1)+':'+(Get-FileHash -LiteralPath $_.FullName).Hash }) -join '|'
 $sha=[Security.Cryptography.SHA256]::Create()
@@ -102,10 +124,27 @@ foreach($f in $sourceFiles){
 [IO.File]::WriteAllText((Join-Path $launch 'distro.txt'),$Distro)
 $icon=Join-Path $launch $iconName
 if((Get-FileHash -LiteralPath $icon).Hash -ne $iconHash){throw 'Could not verify the installed Echoes shortcut icon.'}
-# An Internet Shortcut is an INI file; UTF-16 keeps any profile path in the icon location intact.
-$webShortcut="[InternetShortcut]`r`nURL=$webAddress`r`nIconFile=$icon`r`nIconIndex=0`r`n"
-[IO.File]::WriteAllText($link,$webShortcut,[Text.Encoding]::Unicode)
-if([IO.File]::ReadAllText($link) -cne $webShortcut){throw 'Could not verify the Echoes desktop shortcut.'}
+$exe=Join-Path $launch 'Mirthwood.Echoes.Play.exe'
+$iconLocation="$icon,0"
+function Test-SavedShortcut{
+  if($browser){return (Test-WebLink $link) -and [IO.File]::ReadAllText($link) -ceq $webShortcut}
+  $saved=$shell.CreateShortcut($link)
+  $saved.TargetPath -eq $exe -and $saved.IconLocation -eq $iconLocation -and (Test-Path -LiteralPath $exe)
+}
+if($browser){
+  # An Internet Shortcut is an INI file; UTF-16 keeps any profile path in the icon location intact.
+  $webShortcut="[InternetShortcut]`r`nURL=$webAddress`r`nIconFile=$icon`r`nIconIndex=0`r`n"
+  [IO.File]::WriteAllText($link,$webShortcut,[Text.Encoding]::Unicode)
+}else{
+  $shortcut=$shell.CreateShortcut($link)
+  $shortcut.TargetPath=$exe
+  $shortcut.WorkingDirectory=$launch
+  $shortcut.IconLocation=$iconLocation
+  $shortcut.Arguments=''
+  $shortcut.Description="Open $displayName."
+  $shortcut.Save()
+}
+if(!(Test-SavedShortcut)){throw 'Could not verify the Echoes desktop shortcut.'}
 # Explorer supports a literal display label in the folder's LocalizedFileNames table.
 # The profile API updates only this shortcut's entry and preserves other desktop customizations.
 if(!('EchoesDesktopLabel' -as [type])){
@@ -139,14 +178,14 @@ $savedLabel=New-Object Text.StringBuilder 512
 [void][EchoesDesktopLabel]::GetPrivateProfileString('LocalizedFileNames',[IO.Path]::GetFileName($link),'',$savedLabel,512,$ini)
 if($savedLabel.ToString() -cne $displayName){throw 'Could not verify the saved shortcut display name.'}
 if(!(Get-Item -LiteralPath $desktop -Force).Attributes.HasFlag([IO.FileAttributes]::ReadOnly)){throw 'Could not mark the desktop folder for its display names.'}
-if(!(Test-WebLink $link) -or (Get-FileHash -LiteralPath $icon).Hash -ne $iconHash){throw 'Could not verify the Echoes desktop shortcut.'}
+if(!(Test-SavedShortcut) -or (Get-FileHash -LiteralPath $icon).Hash -ne $iconHash){throw 'Could not verify the Echoes desktop shortcut.'}
 try{$item=(New-Object -ComObject Shell.Application).Namespace($desktop).ParseName([IO.Path]::GetFileName($link))}catch{$item=$null}
 if(!$item -or $item.Name -cne $displayName){Write-Host "The desktop label is saved; Explorer will show $displayName after it refreshes."}
 if(Test-PlayLink $previousLink $launcherRoot 'Mirthwood.Echoes.Play.exe'){Remove-Item -LiteralPath $previousLink}
-# Retire the companion shortcut this updater created, with its label; leave any other file alone.
-if((Test-PlayLink $companionLink $launcherRoot 'Mirthwood.Echoes.Play.exe') -or (Test-PlayLink $companionLink $legacyRoot 'Mirthwood.Play.exe')){
-  Remove-Item -LiteralPath $companionLink
-  [void][EchoesDesktopLabel]::WritePrivateProfileString('LocalizedFileNames',[IO.Path]::GetFileName($companionLink),$null,$ini)
+# Retire the other Echoes shortcut this updater created, with its label; leave any other file alone.
+if($(if($browser){Test-CompanionLink $otherLink}else{Test-WebLink $otherLink})){
+  Remove-Item -LiteralPath $otherLink
+  [void][EchoesDesktopLabel]::WritePrivateProfileString('LocalizedFileNames',[IO.Path]::GetFileName($otherLink),$null,$ini)
   [EchoesDesktopLabel]::SHChangeNotify(0x1000,5,$desktop,[IntPtr]::Zero)
 }
 if(Test-PlayLink $legacyLink $legacyRoot 'Mirthwood.Play.exe'){Remove-Item -LiteralPath $legacyLink}

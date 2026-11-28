@@ -337,8 +337,35 @@ def supervisor_owned():
     return owned(WEB_RECORD, "root", lambda command: command == SUPERVISOR)
 
 
-def web_ready(child=None, seconds=45):
-    """Wait until the browser console answers on its loopback port; stop early if the new supervisor exits."""
+def pidfd_pid(handle):
+    """The PID a pidfd refers to, from the kernel's own record of the descriptor."""
+    for line in Path(f"/proc/self/fdinfo/{handle}").read_text().splitlines():
+        if line.startswith("Pid:"):
+            return int(line.split()[1])
+    raise OSError("Unexpected Echoes process descriptor.")
+
+
+def console_of(supervisor):
+    """True when the recorded browser console is alive and is a child of this supervisor."""
+    handle = owned(CONSOLE_RECORD, CONSOLE_USER, lambda command: command == console_command("browser"))
+    if handle is None:
+        return False
+    try:
+        pid = pidfd_pid(handle)
+        # Checked after reading the parent, so the PID still names the process the pidfd holds.
+        return pid > 0 and int(proc_stat(pid)[1]) == supervisor and not exited(handle, 0)
+    except (FileNotFoundError, ProcessLookupError, IndexError, ValueError):
+        return False
+    finally:
+        os.close(handle)
+
+
+def web_ready(supervisor, child=None, seconds=45):
+    """Wait until this supervisor's own console answers for the installed release; stop early if a new supervisor exits.
+
+    A console left behind by a killed supervisor can still answer on the port, so the response alone is not enough:
+    the recorded console must be alive with this supervisor as its parent, and report this application and release."""
+    release = os.path.basename(os.path.realpath(APP))
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         if child is not None and child.poll() is not None:
@@ -347,7 +374,9 @@ def web_ready(child=None, seconds=45):
         try:
             conn.request("GET", "/api/control/runtime")
             response = conn.getresponse()
-            if response.status == 200 and json.load(response).get("mode") == "browser":
+            report = json.load(response) if response.status == 200 else {}
+            if (isinstance(report, dict) and report.get("application") == "mirthwood-echoes"
+                    and report.get("mode") == "browser" and report.get("release") == release and console_of(supervisor)):
                 return True
         except (OSError, ValueError):
             pass
@@ -360,8 +389,11 @@ def web_ready(child=None, seconds=45):
 def web_start():
     handle = supervisor_owned()
     if handle is not None:
-        os.close(handle)
-        if not web_ready():
+        try:
+            supervisor = pidfd_pid(handle)
+        finally:
+            os.close(handle)
+        if not web_ready(supervisor):
             raise OSError("The Mirthwood: Echoes web page is running but not answering. Stop it and start it again.")
         print(f"Mirthwood: Echoes: http://127.0.0.1:{WEB_PORT}/")
         return 0
@@ -373,13 +405,16 @@ def web_start():
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
     try:
         write_record(WEB_RECORD, child.pid)
-        if not web_ready(child):
+        if not web_ready(child.pid, child):
             raise OSError("The Mirthwood: Echoes web page did not start. Check /run/mirthwood-echoes/web.log.")
     except BaseException:
-        web_stop()  # Never leave a half-started supervisor, console or backend.
-        if child.poll() is None:
-            child.kill()
-        child.wait()
+        try:
+            web_stop()  # Never leave a half-started supervisor, console or backend.
+        finally:
+            # Even when web_stop fails, the supervisor this call started must not survive it.
+            if child.poll() is None:
+                child.kill()
+            child.wait()
         raise
     print(f"Mirthwood: Echoes: http://127.0.0.1:{WEB_PORT}/")
     return 0
