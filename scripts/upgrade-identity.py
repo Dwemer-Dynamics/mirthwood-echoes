@@ -12,10 +12,17 @@ OLD_UNIT = "mirthwood-ai.service"
 STATE = Path("/var/lib/mirthwood-echoes")
 APP = Path("/opt/mirthwood-echoes")
 PENDING = Path("/var/lib/.mirthwood-echoes-identity-upgrade")
+# Without systemd as PID 1 (DwemerDistro), no unit or user manager can be running and systemctl cannot be used.
+SYSTEMD = os.path.isdir("/run/systemd/system")
 
 
 def run(*args, output=False):
     return subprocess.run(args, check=True, text=True, stdout=subprocess.PIPE if output else None).stdout
+
+
+def systemctl(*args):
+    if SYSTEMD:
+        run("systemctl", *args)
 
 
 def sql(query):
@@ -67,6 +74,8 @@ def drain_wsl_login(user):
         except FileNotFoundError:
             continue
         raise RuntimeError(f"The previous service account still has an active process ({process.name}).")
+    if resident and not SYSTEMD:
+        raise RuntimeError("The previous service account still has an active process.")
     if resident:
         run("loginctl", "terminate-user", str(user.pw_uid))
         for _ in range(80):
@@ -110,14 +119,14 @@ def main():
     if old_current.is_symlink() and old_current.readlink().parent != old_app / "releases":
         raise RuntimeError("Unexpected previous release path.")
 
-    active = old_unit.exists() and subprocess.run(["systemctl", "is-active", "--quiet", OLD_UNIT]).returncode == 0
+    active = SYSTEMD and old_unit.exists() and subprocess.run(["systemctl", "is-active", "--quiet", OLD_UNIT]).returncode == 0
     if not PENDING.exists() or (active and not PENDING.read_text().strip()):
         staged_marker = PENDING.with_suffix(".new")
         staged_marker.write_text("old-active\n" if active else "old-inactive\n")
         staged_marker.chmod(0o600)
         staged_marker.replace(PENDING)
     if old_unit.exists():
-        run("systemctl", "stop", OLD_UNIT)
+        systemctl("stop", OLD_UNIT)
     try:
         if old_user:
             drain_wsl_login(old_user)
@@ -130,11 +139,11 @@ def main():
             sql("BEGIN; " + "; ".join(commands) + "; COMMIT")
     except Exception:
         if old_unit.exists() and PENDING.read_text().strip() == "old-active" and OLD_ACCOUNT in databases and OLD_ACCOUNT in roles:
-            run("systemctl", "start", OLD_UNIT)
+            systemctl("start", OLD_UNIT)
         raise
 
     if old_unit.exists():
-        run("systemctl", "disable", OLD_UNIT)
+        systemctl("disable", OLD_UNIT)
     if old_user:
         run("usermod", "-l", ACCOUNT, OLD_ACCOUNT)
     if old_group:
@@ -153,7 +162,7 @@ def main():
         link.replace(current)
     if STATE.is_dir():
         (STATE / ".upgrade-provider-identity").touch(mode=0o600)
-    run("systemctl", "daemon-reload")
+    systemctl("daemon-reload")
 
 
 if __name__ == "__main__":

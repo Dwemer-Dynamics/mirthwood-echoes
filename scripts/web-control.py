@@ -1,4 +1,4 @@
-"""Local Web UI and switches for the fixed Echoes systemd unit."""
+"""Local Web UI and switches for the Echoes backend (a fixed systemd unit, or the runtime helper without systemd)."""
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import hashlib
@@ -13,9 +13,13 @@ import time
 from urllib.parse import urlsplit
 
 APP = Path(os.environ.get("MIRTHWOOD_ECHOES_APP",Path(__file__).resolve().parent))
-GAME = Path(os.environ["MIRTHWOOD_ECHOES_GAME"])
+# An empty or absent game path means no Mirthwood installation. Never resolve it against the working directory.
+GAME = Path(os.environ["MIRTHWOOD_ECHOES_GAME"]) if os.environ.get("MIRTHWOOD_ECHOES_GAME") else None
 UNIT = "mirthwood-echoes.service"
 SYSTEMCTL = "/usr/bin/systemctl"
+# The root session helper sets this only on distros without systemd. Its backend commands are the sudoers entries.
+DIRECT = os.environ.get("MIRTHWOOD_ECHOES_RUNTIME") == "direct"
+RUNTIME = ["/usr/bin/python3","-I","-B","/opt/mirthwood-echoes/current/echoes-runtime.py","backend"]
 BACKEND = 17842
 SWITCH = threading.Lock()
 STATIC = {"": ("index.html","text/html"), "index.html": ("index.html","text/html"), "app.js": ("app.js","text/javascript"),
@@ -23,11 +27,13 @@ STATIC = {"": ("index.html","text/html"), "index.html": ("index.html","text/html
           "echoes-wreath.png": ("echoes-wreath.png","image/png")}
 
 def running():
+    if DIRECT:return subprocess.run(["/usr/bin/sudo","-n",*RUNTIME,"status"],check=False,timeout=20,capture_output=True).returncode == 0
     return subprocess.run([SYSTEMCTL,"is-active","--quiet",UNIT],check=False).returncode == 0
 
 def switch(operation):
     if operation=="start" and window.closing.is_set():raise OSError("The companion is closing.")
-    subprocess.run(["/usr/bin/sudo","-n",SYSTEMCTL,operation,UNIT],check=True,timeout=40,capture_output=True)
+    command=[*RUNTIME,operation] if DIRECT else [SYSTEMCTL,operation,UNIT]
+    subprocess.run(["/usr/bin/sudo","-n",*command],check=True,timeout=40,capture_output=True)
     window.notify("backend-on" if operation=="start" else "backend-off")
 
 def backend_ready():
@@ -110,8 +116,9 @@ def module_status():
     manifest=json.loads((APP/"bundle/manifest.json").read_text())
     def result(state):
         return {"state":state,"version":manifest["version"]}
-    if not (GAME/"Mirthwood.exe").is_file():return result("game_missing")
-    module=next(f for f in manifest["files"] if f["kind"]=="module")
+    if GAME is None or not (GAME/"Mirthwood.exe").is_file():return result("game_missing")
+    module=next((f for f in manifest["files"] if f["kind"]=="module"),None)
+    if module is None:return result("module_unavailable")
     module_path=GAME/module["path"]
     if not module_path.is_file():return result("update" if (GAME/"BepInEx/plugins/MirthwoodAI/MirthwoodAI.dll").is_file() else "missing")
     for item in manifest["files"]:
