@@ -16,11 +16,10 @@ internal sealed class WindowSession : IDisposable
         var info=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"wsl.exe")){
             UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,
             RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8,StandardErrorEncoding=Encoding.UTF8};
-        foreach(string arg in new[]{"-d",distro,"-u","root","--exec","/usr/bin/systemd-run","--quiet","--wait","--pipe","--collect",
-            "--service-type=exec","--unit=mirthwood-echoes-console.service","--property=User=mirthwood_echoes_console",
-            "--property=EnvironmentFile=/etc/mirthwood-echoes.env","--property=TimeoutStopSec=10s",
-            "--setenv=MIRTHWOOD_ECHOES_APP=/opt/mirthwood-echoes/current","/usr/bin/python3","-u","-B",
-            "/opt/mirthwood-echoes/current/web-control.py","--desktop"})info.ArgumentList.Add(arg);
+        // The root runtime helper runs the console through systemd-run where systemd is PID 1, and supervises it
+        // itself elsewhere. Either way the console exits on stdin EOF and the backend stops with it.
+        foreach(string arg in new[]{"-d",distro,"-u","root","--exec","/usr/bin/python3","-I","-B",
+            "/opt/mirthwood-echoes/current/echoes-runtime.py","session"})info.ArgumentList.Add(arg);
         child=new Process{StartInfo=info};
         child.OutputDataReceived+=(_,e)=>{
             if(e.Data=="ready")ready.TrySetResult();

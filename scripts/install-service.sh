@@ -1,7 +1,9 @@
 #!/bin/sh
 set -eu
 package=$1
+# An empty game path installs the server and companion without Mirthwood. The game can be attached by reinstalling later.
 game=$2
+if [ "$game" = --no-game ]; then game='';else case $game in /*) ;; *) echo "Unexpected game path: $game" >&2;exit 1;; esac;fi
 saves=$3
 base=/opt/mirthwood-echoes
 state=/var/lib/mirthwood-echoes
@@ -13,27 +15,37 @@ config_hash(){
 test -f "$package/app/Mirthwood.Echoes.Server.dll"
 test -f "$package/app/bundle/manifest.json"
 test -f "$package/upgrade-identity.py"
-test -f "$game/Mirthwood.exe"
-for tool in dotnet psql curl python3 flock sudo visudo; do command -v "$tool" >/dev/null || { echo "Missing WSL prerequisite: $tool" >&2;exit 1; };done
+test -f "$package/app/echoes-runtime.py"
+if [ -n "$game" ]; then test -f "$game/Mirthwood.exe" || { echo "Mirthwood was not found in $game." >&2;exit 1; };fi
+# Without systemd as PID 1, the runtime helper supervises the companion session and the backend instead.
+if [ -d /run/systemd/system ]; then systemd=1; supervisor=systemd-run; else systemd=''; supervisor=start-stop-daemon; fi
+for tool in dotnet psql curl python3 flock sudo visudo runuser useradd sha256sum "$supervisor"; do command -v "$tool" >/dev/null || { echo "Missing WSL prerequisite: $tool" >&2;exit 1; };done
 test -f "$package/app/web-control.py"
 test -x /usr/bin/dotnet || { echo "Expected .NET runtime at /usr/bin/dotnet." >&2;exit 1; }
 exec 9>/run/lock/mirthwood-echoes-installer.lock
 flock -x 9
 if [ -f /opt/mirthwoodai/.install.lock ]; then exec 8<>/opt/mirthwoodai/.install.lock;flock -x 8;fi
 old_config=$(config_hash)
+runtime(){ /usr/bin/python3 -I -B "$base/current/echoes-runtime.py" "$@"; }
+session_live(){ [ -e /run/mirthwood-echoes/session.lock ] && ! flock -n /run/mirthwood-echoes/session.lock true; }
+backend_was_on=''
 # The previous release enabled two boot services. The new console exists only while its Windows window holds a pipe.
 old_console="/etc/systemd/system/$console"
-if [ -e "$old_console" ]; then
+if [ -z "$systemd" ]; then
+    # Never start every PostgreSQL cluster through the init script; the distro's own cluster must already be online.
+    runuser -u postgres -- psql -Atqc 'SELECT 1' >/dev/null 2>&1 || { echo "PostgreSQL is not running in this distro. Start DwemerDistro's database, then try again." >&2;exit 1; }
+    if [ -f "$base/current/echoes-runtime.py" ] && runtime backend status >/dev/null 2>&1; then backend_was_on=1;fi
+elif [ -e "$old_console" ]; then
     grep -Fqx 'ExecStart=/usr/bin/python3 -B /opt/mirthwood-echoes/web-control.py' "$old_console" || { echo "Unrecognized Echoes console unit." >&2;exit 1; }
     systemctl stop "$unit"
     systemctl disable --now "$console"
     rm -- "$old_console"
 fi
-if [ -f "/etc/systemd/system/$unit" ]; then
+if [ -n "$systemd" ] && [ -f "/etc/systemd/system/$unit" ]; then
     systemctl disable "$unit" >/dev/null
     if ! systemctl is-active --quiet "$console"; then systemctl stop "$unit";fi
 fi
-systemctl start postgresql
+if [ -n "$systemd" ]; then systemctl start postgresql;fi
 python3 "$package/upgrade-identity.py"
 id mirthwood_echoes >/dev/null 2>&1 || useradd --system --user-group --create-home --home-dir "$state" --shell /bin/bash mirthwood_echoes
 install -d -m 700 -o mirthwood_echoes -g mirthwood_echoes "$state"
@@ -61,8 +73,11 @@ from pathlib import Path
 def quote(value):
     if any(c in value for c in '\r\n\0'): raise ValueError('Invalid path')
     return '"' + value.replace('\\','\\\\').replace('"','\\"') + '"'
-Path('/etc/mirthwood-echoes.env').write_text('MIRTHWOOD_ECHOES_GAME='+quote(sys.argv[1])+'\nMIRTHWOOD_ECHOES_SAVES='+quote(sys.argv[2])+'\n')
+# Without a game the variable is omitted, so no component can mistake a default folder for the installation.
+game='MIRTHWOOD_ECHOES_GAME='+quote(sys.argv[1])+'\n' if sys.argv[1] else ''
+Path('/etc/mirthwood-echoes.env').write_text(game+'MIRTHWOOD_ECHOES_SAVES='+quote(sys.argv[2])+'\n')
 PY
+if [ -n "$systemd" ]; then
 cat >/etc/systemd/system/$unit <<'UNIT'
 [Unit]
 Description=Mirthwood: Echoes
@@ -87,8 +102,14 @@ RestartSec=3
 TimeoutStopSec=10
 UMask=0077
 UNIT
+fi
 permission=$(mktemp)
-printf '%s\n' 'mirthwood_echoes_console ALL=(root) NOPASSWD: /usr/bin/systemctl start mirthwood-echoes.service, /usr/bin/systemctl stop mirthwood-echoes.service' >"$permission"
+if [ -n "$systemd" ]; then
+    printf '%s\n' 'mirthwood_echoes_console ALL=(root) NOPASSWD: /usr/bin/systemctl start mirthwood-echoes.service, /usr/bin/systemctl stop mirthwood-echoes.service' >"$permission"
+else
+    helper='/usr/bin/python3 -I -B /opt/mirthwood-echoes/current/echoes-runtime.py backend'
+    printf '%s\n' "mirthwood_echoes_console ALL=(root) NOPASSWD: $helper start, $helper stop, $helper status" >"$permission"
+fi
 visudo -cf "$permission" >/dev/null
 install -m 0440 "$permission" /etc/sudoers.d/mirthwood-echoes-console
 rm "$permission"
@@ -97,17 +118,27 @@ activate(){
     mv -Tf "$base/.next" "$base/current"
 }
 activate "$release"
+rollback(){
+    if [ -n "$previous" ] && [ -f "$previous/Mirthwood.Echoes.Server.dll" ]; then activate "$previous";fi
+    echo "Echoes installation checks failed." >&2; exit 1
+}
+if [ -n "$systemd" ]; then
 systemctl daemon-reload
 if systemctl is-active --quiet "$unit" && systemctl is-active --quiet "$console"; then
     if [ "$previous" != "$release" ] || [ "$old_config" != "$(config_hash)" ]; then systemctl try-restart "$unit";fi
 else
     # Migrate storage and reconcile the game module without opening either HTTP listener.
-    if ! systemd-run --quiet --wait --pipe --collect -p User=mirthwood_echoes -p EnvironmentFile=/etc/mirthwood-echoes.env \
+    systemd-run --quiet --wait --pipe --collect -p User=mirthwood_echoes -p EnvironmentFile=/etc/mirthwood-echoes.env \
         --setenv=HOME="$state" --setenv=MIRTHWOOD_ECHOES_STATE="$state" --setenv=DOTNET_PROCESSOR_COUNT=2 \
-        /usr/bin/dotnet "$release/Mirthwood.Echoes.Server.dll" --prepare-install; then
-        if [ -n "$previous" ] && [ -f "$previous/Mirthwood.Echoes.Server.dll" ]; then activate "$previous";fi
-        echo "Echoes installation checks failed." >&2; exit 1
-    fi
+        /usr/bin/dotnet "$release/Mirthwood.Echoes.Server.dll" --prepare-install || rollback
+fi
+elif [ -n "$backend_was_on" ] && session_live; then
+    # The open companion owns its running backend. Restart it on the new release.
+    { runtime backend stop && runtime backend start; } || rollback
+else
+    if [ -n "$backend_was_on" ]; then runtime backend stop;fi
+    # Migrate storage and reconcile the game module without opening either HTTP listener.
+    runtime prepare || rollback
 fi
 rm -f /var/lib/.mirthwood-echoes-identity-upgrade
 # Keep the running release and one prior release. Only installer-named hashes qualify.

@@ -213,12 +213,13 @@ async function diagnosticsPage(g) {
 const switches=document.querySelector('#server-controls');
 const playButton=document.querySelector('#start-game'),exitButton=document.querySelector('#exit-echoes'),launchNotice=document.querySelector('#launch-notice');
 let starting=false,exiting=false,gameState='idle',serverOn=false,gamePoll;
-let release=null,lastSessionPoll=0,polling=false;
+let release=null,lastSessionPoll=0,polling=false,unplayable='';
 function showGame(state){
   if(state)gameState=state.state;
-  playButton.disabled=exiting||starting||gameState==='starting'||(gameState==='running'&&serverOn);
+  playButton.disabled=exiting||starting||gameState==='starting'||(gameState==='running'&&serverOn)||(!!unplayable&&gameState!=='running');
   playButton.textContent=starting||gameState==='starting'?'Starting game…':gameState==='running'?(serverOn?'Game running':'Connect to game'):'Start Game';
   if(state?.error)launchNotice.textContent=state.error;
+  else if(unplayable&&gameState!=='running')launchNotice.textContent=unplayable;
 }
 async function pollGame(onFocus=false){
   if(exiting||starting||switching||polling)return;
@@ -262,13 +263,16 @@ async function updateControls(){
   let state;
   try{state=await api('/api/control');}catch{switches.hidden=true;return null;}
   switches.hidden=false;
-  serverOn=state.running;release=state.release;showGame(state.game);
+  serverOn=state.running;release=state.release;
+  unplayable=({game_missing:'Mirthwood is not installed. Install it through Steam, then reinstall Echoes to play.',module_unavailable:'This Echoes package has no game module. Install the full package to play.'})[state.module.state]||'';
+  if(!unplayable&&/^(Mirthwood is not installed|This Echoes package has no)/.test(launchNotice.textContent))launchNotice.textContent='';
+  showGame(state.game);
   const toggle=document.querySelector('#server-switch'), check=document.querySelector('#module-install');
   toggle.setAttribute('aria-checked',String(state.running));
   document.querySelector('#switch-state').textContent=state.running?'On':'Off';
-  const labels={current:'Check module',update:'Update module',missing:'Install module',game_missing:'Check installation'};
+  const labels={current:'Check module',update:'Update module',missing:'Install module',game_missing:'Check installation',module_unavailable:'Check installation'};
   check.textContent=labels[state.module.state]||'Check module';
-  document.querySelector('#module-state').textContent=({current:'Module '+state.module.version+' installed',update:'Module update available',missing:'Module not installed',game_missing:'Game unavailable'})[state.module.state]||'Module status unknown';
+  document.querySelector('#module-state').textContent=({current:'Module '+state.module.version+' installed',update:'Module update available',missing:'Module not installed',game_missing:'Game not installed',module_unavailable:'No game module in this package'})[state.module.state]||'Module status unknown';
   return state;
 }
 async function controlAction(action){

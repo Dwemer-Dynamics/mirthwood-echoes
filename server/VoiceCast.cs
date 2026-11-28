@@ -35,8 +35,8 @@ public sealed class VoiceCast(Database db,RuntimePaths paths)
     public string InstalledReference(string id)
     {
         ValidateVoice(id,true);
-        var path=Path.Combine(paths.Game,PluginFolder,"Voices",id+".wav");
-        if(!File.Exists(path))throw new UserError("Install the Echoes voice pack to use this voice in game.",503);
+        var path=paths.Game is null?null:Path.Combine(paths.Game,PluginFolder,"Voices",id+".wav");
+        if(path==null||!File.Exists(path))throw new UserError("Install the Echoes voice pack to use this voice in game.",503);
         return path;
     }
     public async Task<VoicePreferences> Settings() =>
@@ -93,6 +93,7 @@ public sealed class VoiceCast(Database db,RuntimePaths paths)
     void Publish(VoicePreferences settings)
     {
         if(!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MIRTHWOOD_ECHOES_HARNESS_ID")))return;
+        if(paths.Game is null)return;
         var dir=Path.Combine(paths.Game,"BepInEx","config");
         if(!Directory.Exists(dir))return;
         var target=Path.Combine(dir,"mirthwood.echoes.voices.json");

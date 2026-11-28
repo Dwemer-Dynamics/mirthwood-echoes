@@ -3,19 +3,32 @@ param(
   [string]$Package,
   [string]$Distro = 'ReignServer',
   [string]$GameDir,
+  # Install the server and companion without Mirthwood. Reinstall later with the game to attach it.
+  [switch]$NoGame,
   [string]$SaveDir = "$env:USERPROFILE\AppData\LocalLow\Bad Ridge Games\Mirthwood\SaveData"
 )
 $ErrorActionPreference='Stop'
 if(!$Package){
   $Package=if(Test-Path -LiteralPath (Join-Path $PSScriptRoot 'app\bundle\manifest.json')){$PSScriptRoot}else{Join-Path (Split-Path $PSScriptRoot) '.work\Mirthwood-Echoes-Server'}
 }
-if(!$GameDir){
-  $steam=(Get-ItemProperty -Path 'HKCU:\Software\Valve\Steam').SteamPath
-  $vdf=Get-Content -LiteralPath (Join-Path $steam 'steamapps\libraryfolders.vdf') -Raw
-  $libraries=@($steam)+@([regex]::Matches($vdf,'"path"\s+"([^"]+)"')|ForEach-Object{ $_.Groups[1].Value.Replace('\\','\') })
-  $GameDir=$libraries | ForEach-Object { Join-Path $_ 'steamapps\common\Mirthwood' } | Where-Object { Test-Path -LiteralPath (Join-Path $_ 'Mirthwood.exe') } | Select-Object -First 1
+if($NoGame -and $GameDir){throw 'Choose either -GameDir or -NoGame.'}
+if($GameDir -and !(Test-Path -LiteralPath (Join-Path $GameDir 'Mirthwood.exe') -PathType Leaf)){throw "Mirthwood.exe was not found in $GameDir."}
+if(!$GameDir -and !$NoGame){
+  # Optional discovery: exactly one Steam installation attaches the game. None or several install without it.
+  $steam=(Get-ItemProperty -Path 'HKCU:\Software\Valve\Steam' -ErrorAction SilentlyContinue).SteamPath
+  $libraries=@()
+  if($steam){
+    $libraries=@($steam)
+    $vdfPath=Join-Path $steam 'steamapps\libraryfolders.vdf'
+    if(Test-Path -LiteralPath $vdfPath -PathType Leaf){
+      $libraries+=@([regex]::Matches((Get-Content -LiteralPath $vdfPath -Raw),'"path"\s+"([^"]+)"')|ForEach-Object{ $_.Groups[1].Value.Replace('\\','\') })
+    }
+  }
+  $found=@($libraries | ForEach-Object { [IO.Path]::GetFullPath((Join-Path $_ 'steamapps\common\Mirthwood')) } | Where-Object { Test-Path -LiteralPath (Join-Path $_ 'Mirthwood.exe') -PathType Leaf } | Sort-Object -Unique)
+  if($found.Count -eq 1){$GameDir=$found[0]}
+  elseif($found.Count -gt 1){Write-Warning ('Several Mirthwood installations were found, so none was chosen. Supply -GameDir to attach one: '+($found -join '; '))}
+  else{Write-Output 'Mirthwood is not installed. Installing the Echoes server without the game.'}
 }
-if(!$GameDir){throw 'Steam could not locate Mirthwood. Supply -GameDir.'}
 function Mounted([string]$value){
   $full=[IO.Path]::GetFullPath($value)
   if($full -notmatch '^([a-zA-Z]):\\'){throw "A local drive is required for $full"}
@@ -61,7 +74,9 @@ $sourceIcon=Join-Path $sourceRoot $iconName
 if(!(Test-Path -LiteralPath $sourceIcon -PathType Leaf)){throw 'The Echoes package is missing its desktop shortcut icon.'}
 $iconHash=(Get-FileHash -LiteralPath $sourceIcon).Hash
 $linuxPackage=Mounted $Package
-wsl.exe -d $Distro -u root --exec /bin/sh "$linuxPackage/install-service.sh" $linuxPackage (Mounted $GameDir) (Mounted $SaveDir)
+# Windows PowerShell drops an empty native argument, so an absent game is an explicit token.
+$linuxGame=if($GameDir){Mounted $GameDir}else{'--no-game'}
+wsl.exe -d $Distro -u root --exec /bin/sh "$linuxPackage/install-service.sh" $linuxPackage $linuxGame (Mounted $SaveDir)
 if($LASTEXITCODE){throw 'The server update failed.'}
 $sourceFiles=@(Get-ChildItem -LiteralPath $sourceRoot -File -Recurse | Where-Object Extension -notin @('.pdb','.xml') | Sort-Object FullName)
 $fileHashes=($sourceFiles | ForEach-Object { $_.FullName.Substring($sourceRoot.Length+1)+':'+(Get-FileHash -LiteralPath $_.FullName).Hash }) -join '|'

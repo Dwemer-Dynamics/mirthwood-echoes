@@ -4,7 +4,7 @@ using System.Text;
 using System.Text.Json;
 
 public sealed record PackageFile(string Path, string Sha256, string Kind);
-public sealed record ModulePackage(string Id, string Name, string Version, PackageFile[] Files);
+public sealed record ModulePackage(string Id, string Name, string Version, PackageFile[] Files, string? Package = null);
 public sealed record Installation(string Status, string Version, string Detail, DateTime CheckedUtc);
 
 public sealed class ModuleInstaller(RuntimePaths paths,VoiceCast voices,ILogger<ModuleInstaller> log) : BackgroundService
@@ -59,13 +59,20 @@ public sealed class ModuleInstaller(RuntimePaths paths,VoiceCast voices,ILogger<
             var package = JsonSerializer.Deserialize<ModulePackage>(await File.ReadAllBytesAsync(Path.Combine(bundle, "manifest.json"), ct), Json)
                 ?? throw new InvalidDataException("The bundled module manifest is missing.");
             version = package.Version;
-            if (package.Id != ModIdentity.Id || package.Name != ModIdentity.Name ||
-                package.Files.Count(f => f.Kind == "module" && f.Path == ModulePath) != 1 ||
+            // A server-only package declares that it carries no game module; any other package must carry exactly one.
+            bool serverOnly = package.Package == "server-only";
+            if (package.Id != ModIdentity.Id || package.Name != ModIdentity.Name || package.Package is not (null or "full" or "server-only") ||
+                package.Files.Count(f => f.Kind == "module" && f.Path == ModulePath) != (serverOnly ? 0 : 1) ||
+                serverOnly && package.Files.Any(f => f.Kind != "voices") ||
                 package.Files.DistinctBy(f => f.Path, StringComparer.OrdinalIgnoreCase).Count() != package.Files.Length)
                 throw new InvalidDataException("Invalid module manifest.");
+            if (paths.Game is null)
+                return Set("game_missing", version, "Mirthwood is not installed. Echoes works without it; install the game, then reinstall Echoes to connect it.");
             var game = Path.GetFullPath(paths.Game);
             if (!File.Exists(Path.Combine(game, "Mirthwood.exe")) || !File.Exists(Path.Combine(game, "Mirthwood_Data", "Managed", "Assembly-CSharp.dll")))
                 return Set("game_missing", version, "The configured Steam installation could not be found.");
+            if (serverOnly)
+                return Set("module_unavailable", version, "This server-only Echoes package has no game module. Install a full Echoes package to play.");
 
             var receiptName = "module-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(game)))[..16] + ".json";
             var ledger = Path.Combine(paths.State, receiptName);
