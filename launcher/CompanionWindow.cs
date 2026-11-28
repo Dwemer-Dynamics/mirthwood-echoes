@@ -10,6 +10,8 @@ internal sealed class CompanionWindow : Form
         ForeColor=Color.FromArgb(51,66,48),BackColor=Color.FromArgb(240,235,216),Font=new Font("Georgia",15)};
     readonly SemaphoreSlim transition=new(1);
     readonly System.Windows.Forms.Timer pulse=new(){Interval=1500};
+    readonly Icon? windowIcon=File.Exists(IconPath)?new Icon(IconPath):null;
+    static string IconPath=>Path.Combine(AppContext.BaseDirectory,"mirthwood-echoes.ico");
     WindowSession? session;
     bool initialized,ending,closed,restoreBackend,backendOn;
     bool Up=>initialized&&!ending&&Visible&&WindowState!=FormWindowState.Minimized;
@@ -17,6 +19,7 @@ internal sealed class CompanionWindow : Form
 
     public CompanionWindow()
     {
+        if(windowIcon is not null)Icon=windowIcon;
         Text=ModIdentity.Name;StartPosition=FormStartPosition.CenterScreen;ClientSize=new Size(1160,800);MinimumSize=new Size(440,420);
         Controls.Add(browser);Controls.Add(notice);ShowNotice("Opening Mirthwood: Echoes…");
         Shown+=async (_,_)=>await Initialize();
@@ -136,5 +139,6 @@ internal sealed class CompanionWindow : Form
     {
         if(disposing){pulse.Dispose();session?.End();}
         base.Dispose(disposing);
+        if(disposing)windowIcon?.Dispose();
     }
 }
