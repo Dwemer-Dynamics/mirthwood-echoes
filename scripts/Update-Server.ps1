@@ -54,7 +54,10 @@ $displayName=$manifest.name
 $launcherRoot=Join-Path $env:LOCALAPPDATA 'MirthwoodEchoes\Play'
 $legacyRoot=Join-Path $env:LOCALAPPDATA 'MirthwoodAI\Play'
 $desktop=[Environment]::GetFolderPath('DesktopDirectory')
-$link=Join-Path $desktop 'Mirthwood Echoes.lnk'
+# The shortcut opens the loopback web page in the default browser. The companion stays installed for compatibility.
+$webAddress='http://127.0.0.1:17841/'
+$link=Join-Path $desktop 'Mirthwood Echoes.url'
+$companionLink=Join-Path $desktop 'Mirthwood Echoes.lnk'
 $previousLink=Join-Path $desktop 'Play Mirthwood - Echoes.lnk'
 $legacyLink=Join-Path $desktop 'Play Mirthwood AI.lnk'
 $shell=New-Object -ComObject WScript.Shell
@@ -65,7 +68,10 @@ function Test-PlayLink([string]$path,[string]$root,[string]$exe){
   $dir=[IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($target))
   return $dir -eq $root -or ([IO.Path]::GetDirectoryName($dir) -eq $root -and [IO.Path]::GetFileName($dir) -match '^[0-9A-F]{24}$')
 }
-if((Test-Path -LiteralPath $link) -and !(Test-PlayLink $link $launcherRoot 'Mirthwood.Echoes.Play.exe') -and !(Test-PlayLink $link $legacyRoot 'Mirthwood.Play.exe')){
+function Test-WebLink([string]$path){
+  (Test-Path -LiteralPath $path -PathType Leaf) -and (@(Get-Content -LiteralPath $path) -ccontains "URL=$webAddress")
+}
+if((Test-Path -LiteralPath $link) -and !(Test-WebLink $link)){
   throw "A different shortcut already uses $link."
 }
 $sourceRoot=(Get-Item -LiteralPath (Join-Path $Package 'launcher')).FullName
@@ -94,19 +100,12 @@ foreach($f in $sourceFiles){
   }
 }
 [IO.File]::WriteAllText((Join-Path $launch 'distro.txt'),$Distro)
-$shortcut=$shell.CreateShortcut($link)
-$exe=Join-Path $launch 'Mirthwood.Echoes.Play.exe'
 $icon=Join-Path $launch $iconName
 if((Get-FileHash -LiteralPath $icon).Hash -ne $iconHash){throw 'Could not verify the installed Echoes shortcut icon.'}
-$iconLocation="$icon,0"
-$shortcut.TargetPath=$exe
-$shortcut.WorkingDirectory=$launch
-$shortcut.IconLocation=$iconLocation
-$shortcut.Arguments=''
-$shortcut.Description="Open $displayName."
-$shortcut.Save()
-$installedShortcut=$shell.CreateShortcut($link)
-if($installedShortcut.TargetPath -ne $exe -or $installedShortcut.IconLocation -ne $iconLocation -or !(Test-Path -LiteralPath $exe)){throw 'Could not verify the Echoes desktop shortcut.'}
+# An Internet Shortcut is an INI file; UTF-16 keeps any profile path in the icon location intact.
+$webShortcut="[InternetShortcut]`r`nURL=$webAddress`r`nIconFile=$icon`r`nIconIndex=0`r`n"
+[IO.File]::WriteAllText($link,$webShortcut,[Text.Encoding]::Unicode)
+if([IO.File]::ReadAllText($link) -cne $webShortcut){throw 'Could not verify the Echoes desktop shortcut.'}
 # Explorer supports a literal display label in the folder's LocalizedFileNames table.
 # The profile API updates only this shortcut's entry and preserves other desktop customizations.
 if(!('EchoesDesktopLabel' -as [type])){
@@ -140,11 +139,16 @@ $savedLabel=New-Object Text.StringBuilder 512
 [void][EchoesDesktopLabel]::GetPrivateProfileString('LocalizedFileNames',[IO.Path]::GetFileName($link),'',$savedLabel,512,$ini)
 if($savedLabel.ToString() -cne $displayName){throw 'Could not verify the saved shortcut display name.'}
 if(!(Get-Item -LiteralPath $desktop -Force).Attributes.HasFlag([IO.FileAttributes]::ReadOnly)){throw 'Could not mark the desktop folder for its display names.'}
-$installedShortcut=$shell.CreateShortcut($link)
-if($installedShortcut.TargetPath -ne $exe -or $installedShortcut.IconLocation -ne $iconLocation -or (Get-FileHash -LiteralPath $icon).Hash -ne $iconHash){throw 'Could not verify the Echoes desktop shortcut.'}
+if(!(Test-WebLink $link) -or (Get-FileHash -LiteralPath $icon).Hash -ne $iconHash){throw 'Could not verify the Echoes desktop shortcut.'}
 try{$item=(New-Object -ComObject Shell.Application).Namespace($desktop).ParseName([IO.Path]::GetFileName($link))}catch{$item=$null}
 if(!$item -or $item.Name -cne $displayName){Write-Host "The desktop label is saved; Explorer will show $displayName after it refreshes."}
 if(Test-PlayLink $previousLink $launcherRoot 'Mirthwood.Echoes.Play.exe'){Remove-Item -LiteralPath $previousLink}
+# Retire the companion shortcut this updater created, with its label; leave any other file alone.
+if((Test-PlayLink $companionLink $launcherRoot 'Mirthwood.Echoes.Play.exe') -or (Test-PlayLink $companionLink $legacyRoot 'Mirthwood.Play.exe')){
+  Remove-Item -LiteralPath $companionLink
+  [void][EchoesDesktopLabel]::WritePrivateProfileString('LocalizedFileNames',[IO.Path]::GetFileName($companionLink),$null,$ini)
+  [EchoesDesktopLabel]::SHChangeNotify(0x1000,5,$desktop,[IntPtr]::Zero)
+}
 if(Test-PlayLink $legacyLink $legacyRoot 'Mirthwood.Play.exe'){Remove-Item -LiteralPath $legacyLink}
 # Old launchers are generated files. Verify the foundation installer's fingerprints
 # before retiring them, and leave any independently added files or running copy alone.

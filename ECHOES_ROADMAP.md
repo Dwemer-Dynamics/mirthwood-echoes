@@ -10,6 +10,9 @@
 
 ## In progress
 
+- [ ] Open Echoes as an ordinary default-browser page served from DwemerDistro startup to shutdown, without a required companion window, WebView2 or window lease. Keep the no-game installation working and the Start Game wording honest.
+  On 2026-11-28 the backend half landed in source: `echoes-runtime.py web start|stop|status|capabilities`, `web-control.py --browser` with `GET /api/control/runtime`, the installer and updater, a `.url` desktop shortcut, and DwemerDistro-Core `start_env` hooks. A disposable `/tmp` fixture covered durability, idempotence, listener users, loopback, switches, Exit, upgrade, a killed supervisor, decoy records, companion conflict and the no-game case. That fixture used a stand-in backend and a stand-in for sudo. The frontend, Launcher and dashboard, the real installer, real dotnet, a browser and Steam are unverified.
+
 ## Completed
 
 - [x] Give each speaking resident their current place, calendar, nearby people, weather and landmarks. Include every knowable event today and the next public notice in private Talk, passing remarks, groups and generated quest dialogue. Preserve interrupted activities, the source of local news, privacy, and evidence of what happened after an earlier plan.

@@ -214,6 +214,21 @@ const switches=document.querySelector('#server-controls');
 const playButton=document.querySelector('#start-game'),exitButton=document.querySelector('#exit-echoes'),launchNotice=document.querySelector('#launch-notice');
 let starting=false,exiting=false,gameState='idle',serverOn=false,gamePoll;
 let release=null,lastSessionPoll=0,polling=false,unplayable='';
+// Browser mode (DwemerDistro serves the page; no companion window): Start Game hands back a fixed Steam URL to open.
+// A console from before /api/control/runtime answers 404, which means the legacy desktop companion.
+const steamLaunch='steam://rungameid/2272900';
+let runtime;
+function browserMode(){return runtime?.mode==='browser';}
+async function loadRuntime(){
+  if(runtime)return runtime;
+  try{runtime=await api('/api/control/runtime');}catch{runtime={mode:'desktop',bridge:true};}
+  return runtime;
+}
+function openSteam(){
+  const link=el('a','','Open Mirthwood in Steam');link.href=steamLaunch;
+  launchNotice.replaceChildren('Steam was asked to open Mirthwood. ',link);
+  location.assign(steamLaunch);
+}
 function showGame(state){
   if(state)gameState=state.state;
   playButton.disabled=exiting||starting||gameState==='starting'||(gameState==='running'&&serverOn)||(!!unplayable&&gameState!=='running');
@@ -243,15 +258,23 @@ playButton.onclick=async()=>{
   starting=true;launchNotice.textContent='Checking the game module…';showGame();
   try{
     const state=await api('/api/control/game','POST',{});
-    launchNotice.textContent='';showGame(state);await route();
+    launchNotice.textContent='';showGame(state);
+    if(state?.state==='launch'){if(state.launch!==steamLaunch)throw Error('Echoes returned an unexpected game launch address.');openSteam();}
+    await route();
   }catch(e){launchNotice.textContent=e.message;await updateControls();}
   finally{starting=false;showGame();}
 };
 exitButton.onclick=async()=>{
   if(exiting)return;
-  exiting=true;showGame();exitButton.disabled=true;launchNotice.textContent='Closing Echoes…';
+  const browser=browserMode();
+  exiting=true;showGame();exitButton.disabled=true;launchNotice.textContent=browser?'Stopping Echoes…':'Closing Echoes…';
   try{
-    await api('/api/control/exit','POST',{});
+    const result=await api('/api/control/exit','POST',{});
+    if(browser||result?.mode==='browser'){
+      // The page stays available: only the backend stopped.
+      exiting=false;exitButton.disabled=false;launchNotice.textContent='Echoes is stopped. Start Game or the server switch turns it on again.';
+      await route();return;
+    }
     clearInterval(gamePoll);switches.hidden=true;main.replaceChildren(heading('Echoes is closed'));
     launchNotice.textContent='Open the desktop shortcut to return.';
   }catch(e){exiting=false;exitButton.disabled=false;showGame();launchNotice.textContent=e.message;}
@@ -382,4 +405,4 @@ async function route(){
     apply([heading('Mirthwood: Echoes is unavailable'),el('p','error',e.message),button('Retry',route)],g);
   }
 }
-window.addEventListener('hashchange',route);route();
+window.addEventListener('hashchange',route);loadRuntime().then(route);
