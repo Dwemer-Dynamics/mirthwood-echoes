@@ -74,6 +74,8 @@ Install Mirthwood through Steam on Windows x64. The desktop companion uses the .
 
 Extract the **Mirthwood-Echoes-Server** release, open PowerShell in the extracted folder and run `.\Update-Server.ps1`. The updater discovers the game in your Steam libraries, installs the matching server and creates the **Mirthwood: Echoes** desktop shortcut. On first launch, open the shortcut, turn on **Server** and select your sign-in and conversation model under **LLM Provider / Models**. Then choose **Start Game**. For subsequent sessions you can start directly from the selected **Start Game** button.
 
+Releases come in two channels. **Main** releases are tagged `vX.Y.Z`. **Beta** releases are GitHub prereleases tagged `vX.Y.Z-beta.N` that carry changes for testing before they reach Main. The DwemerDistro launcher can install either channel from its ECHOEs panel.
+
 When upgrading from 0.8.0 or earlier, finish your session and close the desktop companion before running the updater. If it was open during the update, reopen it from the shortcut to load the new dashboard. Starting with 0.9.0, the dashboard follows server and release changes while it is open.
 
 The updater retains the in-place migration from the earlier **Mirthwood AI** installation. It migrates the PostgreSQL database and role, Unix account, service directories, encrypted provider keys, play shortcut, game module and plugin settings.

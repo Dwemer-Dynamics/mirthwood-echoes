@@ -115,11 +115,26 @@ def package_inventory(package):
     return files
 
 
+def release_matches(manifest):
+    """Main releases are vX.Y.Z; Beta releases are vX.Y.Z-beta.N. A manifest without a channel is Main."""
+    version = manifest.get("version")
+    channel = manifest.get("channel", "main")
+    release = manifest.get("release", version)
+    if not isinstance(version, str) or not re.fullmatch(r"\d+\.\d+\.\d+", version, re.ASCII):
+        return False
+    if channel == "main":
+        return release == version
+    return channel == "beta" and isinstance(release, str) and \
+        re.fullmatch(re.escape(version) + r"-beta\.[1-9]\d*", release, re.ASCII) is not None
+
+
 def check_bundle(package, inventory):
     manifest = json.loads((package / BUNDLE / "manifest.json").read_bytes())
     version = ET.parse(ROOT / "Directory.Build.props").findtext("PropertyGroup/Version")
     if (manifest["id"], manifest["name"], manifest["version"]) != ("mirthwood-echoes", "Mirthwood: Echoes", version):
         raise ValueError("Server bundle identity or version differs from the source.")
+    if not release_matches(manifest):
+        raise ValueError("Server bundle release channel or label is invalid.")
     rows = manifest["files"]
     declared = {row["path"]: row["sha256"].lower() for row in rows}
     if len({path.casefold() for path in declared}) != len(rows):
@@ -136,7 +151,8 @@ def check_bundle(package, inventory):
                 "launcher/Mirthwood.Echoes.Play.exe", "launcher/mirthwood-echoes.ico"}
     if missing := required.difference(inventory):
         raise ValueError("Missing package files: " + ", ".join(sorted(missing)))
-    return {"version": version, "moduleSha256": declared[MODULE], "files": inventory}
+    return {"version": version, "channel": manifest.get("channel", "main"),
+            "release": manifest.get("release", version), "moduleSha256": declared[MODULE], "files": inventory}
 
 
 def check_sources(paths):
@@ -196,6 +212,8 @@ def run_gate(args, base, head, paths, tier):
                 command.extend(["-GameDir", args.game_dir])
             if args.loader_zip:
                 command.extend(["-LoaderZip", args.loader_zip])
+            if args.beta:
+                command.extend(["-Channel", "beta", "-Beta", str(args.beta)])
             subprocess.run(command, cwd=ROOT, check=True)
             result["package"] = check_bundle(package, package_inventory(package))
             result["checks"].append("Release server, companion, compiled module and complete package inventory")
@@ -246,6 +264,8 @@ def main():
     run.add_argument("--game-dir", help="Licensed Steam Mirthwood directory")
     run.add_argument("--loader-zip", help="Verified BepInEx archive")
     run.add_argument("--foundation", action="store_true", help="Include the isolated WSL foundation suite")
+    run.add_argument("--beta", type=int, choices=range(1, 1000), metavar="N",
+                     help="Build the package as Beta release <Version>-beta.N instead of a Main release")
     run.add_argument("--distro", default="ReignServer", help="Prepared WSL distro containing the Echoes prerequisites")
     modes.add_parser("status")
     verify = modes.add_parser("verify-package")

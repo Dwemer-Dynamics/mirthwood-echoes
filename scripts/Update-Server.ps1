@@ -25,6 +25,18 @@ $manifestPath=Join-Path $Package 'app\bundle\manifest.json'
 if(!(Test-Path -LiteralPath $manifestPath)){throw 'Build or extract the Mirthwood: Echoes server package first.'}
 $manifest=Get-Content -Raw -LiteralPath $manifestPath | ConvertFrom-Json
 if($manifest.id -ne 'mirthwood-echoes' -or $manifest.name -cne 'Mirthwood: Echoes'){throw 'This package does not identify itself as Mirthwood: Echoes.'}
+# Packages before release channels carry neither field and are Main releases of their numeric version.
+# A field that is present must be a string, as in the validator and the DwemerDistro launcher; JSON null or an array is invalid.
+$fields=@($manifest.PSObject.Properties.Name)
+# Assign directly: an if-expression would unroll a one-element array into a string.
+$channel='main'; if($fields -ccontains 'channel'){$channel=$manifest.channel}
+$release=$manifest.version; if($fields -ccontains 'release'){$release=$manifest.release}
+if($manifest.version -isnot [string] -or $channel -isnot [string] -or $release -isnot [string] -or
+   $manifest.version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+\z' -or
+   -not (($channel -ceq 'main' -and $release -ceq $manifest.version) -or
+         ($channel -ceq 'beta' -and $release -cmatch ('^'+[regex]::Escape($manifest.version)+'-beta\.[1-9][0-9]*\z')))){
+  throw 'The package release channel or version is invalid.'
+}
 $displayName=$manifest.name
 $launcherRoot=Join-Path $env:LOCALAPPDATA 'MirthwoodEchoes\Play'
 $legacyRoot=Join-Path $env:LOCALAPPDATA 'MirthwoodAI\Play'
