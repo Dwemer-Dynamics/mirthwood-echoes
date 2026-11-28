@@ -35,9 +35,41 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $loader=Join-Path $work 'loader'
 $archive=$null
 $payload=@()
-# A previous build's game files must not remain beside a different manifest.
-$staleBundle=Join-Path $package 'app/bundle'
-if(Test-Path -LiteralPath $staleBundle){Remove-Item -LiteralPath $staleBundle -Recurse -Force}
+# A previous build's game files must not remain beside a different manifest. Remove only a bundle this script wrote:
+# no link or junction on the way, an Echoes manifest, and nothing it does not list. Entries are deleted one by one.
+$staleBundle=Join-Path $package 'app\bundle'
+if(Test-Path -LiteralPath $staleBundle){
+  $refuse={param($why) throw "Refusing to clean $staleBundle because $why. Choose an empty -PackageDirectory or remove it yourself."}
+  foreach($dir in $package,(Join-Path $package 'app'),$staleBundle){
+    $attributes=[IO.File]::GetAttributes($dir)
+    if(($attributes -band [IO.FileAttributes]::ReparsePoint) -or !($attributes -band [IO.FileAttributes]::Directory)){& $refuse "$dir is a link or not a folder"}
+  }
+  $bundleRoot=[IO.Path]::GetFullPath($staleBundle).TrimEnd('\')
+  $manifestFile=Join-Path $bundleRoot 'manifest.json'
+  if(![IO.File]::Exists($manifestFile)){& $refuse 'it has no manifest'}
+  $old=try{[IO.File]::ReadAllText($manifestFile)|ConvertFrom-Json}catch{$null}
+  if(!$old -or $old.id -cne $identity.ModId -or $old.package -notin $null,'full','server-only'){& $refuse 'its manifest is not an Echoes package manifest'}
+  $listed=New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+  [void]$listed.Add('manifest.json')
+  foreach($file in @($old.files)){[void]$listed.Add([string]$file.path)}
+  $files=New-Object 'Collections.Generic.List[string]'
+  $dirs=New-Object 'Collections.Generic.List[string]'
+  $pending=New-Object 'Collections.Generic.Stack[string]'
+  $pending.Push($bundleRoot)
+  while($pending.Count){
+    $dir=$pending.Pop()
+    $dirs.Add($dir)
+    foreach($entry in [IO.Directory]::GetFileSystemEntries($dir)){
+      $attributes=[IO.File]::GetAttributes($entry)
+      if($attributes -band [IO.FileAttributes]::ReparsePoint){& $refuse "$entry is a link"}
+      if($attributes -band [IO.FileAttributes]::Directory){$pending.Push($entry);continue}
+      if(!$listed.Contains($entry.Substring($bundleRoot.Length+1).Replace('\','/'))){& $refuse "its manifest does not list $entry"}
+      $files.Add($entry)
+    }
+  }
+  foreach($file in $files){[IO.File]::SetAttributes($file,[IO.FileAttributes]::Normal);[IO.File]::Delete($file)}
+  for($i=$dirs.Count-1;$i -ge 0;$i--){[IO.Directory]::Delete($dirs[$i],$false)}
+}
 try {
   if(!$ServerOnly){
   [IO.Directory]::CreateDirectory($loader) | Out-Null

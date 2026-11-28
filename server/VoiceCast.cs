@@ -93,7 +93,7 @@ public sealed class VoiceCast(Database db,RuntimePaths paths)
     void Publish(VoicePreferences settings)
     {
         if(!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MIRTHWOOD_ECHOES_HARNESS_ID")))return;
-        if(paths.Game is null)return;
+        if(paths.Game is null||ModuleInstaller.ServerOnlyPackage.Value)return;
         var dir=Path.Combine(paths.Game,"BepInEx","config");
         if(!Directory.Exists(dir))return;
         var target=Path.Combine(dir,"mirthwood.echoes.voices.json");

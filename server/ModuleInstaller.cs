@@ -22,6 +22,11 @@ public sealed class ModuleInstaller(RuntimePaths paths,VoiceCast voices,ILogger<
     readonly Dictionary<string,(long Length,long Modified,string Sha)> voiceHashes = new();
     volatile Installation status = new("checking", "", "Checking the server package.", DateTime.UtcNow);
     public Installation Status => status;
+    // A server-only package never writes into the game folder. An unreadable manifest is treated the same way.
+    public static readonly Lazy<bool> ServerOnlyPackage = new(() => {
+        try { return JsonSerializer.Deserialize<ModulePackage>(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "bundle", "manifest.json")), Json) is not { Package: null or "full" }; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return true; }
+    });
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {

@@ -56,9 +56,18 @@ id mirthwood_echoes_console >/dev/null 2>&1 || useradd --system --no-create-home
 digest=$(cd "$package/app" && find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-32)
 previous=$(readlink "$base/current" || true)
 release="$base/releases/$digest"
+staging=''
+# Rollback restores the configuration the previous release ran with: the env file, unit and sudoers grant.
+saved=$(mktemp -d)
+trap 'if [ -n "$staging" ]; then rm -rf -- "$staging"; fi; rm -rf -- "$saved"' EXIT
+configs="/etc/mirthwood-echoes.env /etc/systemd/system/$unit /etc/sudoers.d/mirthwood-echoes-console"
+n=0
+for file in $configs; do
+    n=$((n+1))
+    if [ -f "$file" ] && [ ! -L "$file" ]; then cp -p -- "$file" "$saved/$n";fi
+done
 if [ ! -d "$release" ]; then
     staging=$(mktemp -d "$base/releases/.staged.XXXXXX")
-    trap 'if [ -n "$staging" ]; then rm -rf -- "$staging"; fi' EXIT
     cp -r "$package/app/." "$staging/"
     chmod -R u=rwX,go=rX "$staging"
     check=$(cd "$staging" && find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-32)
@@ -119,7 +128,19 @@ activate(){
 }
 activate "$release"
 rollback(){
-    if [ -n "$previous" ] && [ -f "$previous/Mirthwood.Echoes.Server.dll" ]; then activate "$previous";fi
+    if [ -n "$previous" ] && [ -f "$previous/Mirthwood.Echoes.Server.dll" ]; then
+        n=0
+        for file in $configs; do
+            n=$((n+1))
+            if [ -f "$saved/$n" ]; then cp -p -- "$saved/$n" "$file.echoes-rollback" && mv -f -- "$file.echoes-rollback" "$file"
+            else rm -f -- "$file";fi
+        done
+        activate "$previous"
+        if [ -n "$systemd" ]; then systemctl daemon-reload || true
+        # The open companion had its backend on: bring it back on the previous release.
+        elif [ -n "$backend_was_on" ] && session_live; then runtime backend start || echo "The Echoes server could not be restarted. Use the server switch." >&2
+        fi
+    fi
     echo "Echoes installation checks failed." >&2; exit 1
 }
 if [ -n "$systemd" ]; then
@@ -134,7 +155,12 @@ else
 fi
 elif [ -n "$backend_was_on" ] && session_live; then
     # The open companion owns its running backend. Restart it on the new release.
-    { runtime backend stop && runtime backend start; } || rollback
+    runtime backend stop || rollback
+    if ! runtime backend start; then
+        # The start refuses only after the companion has closed; then check the release without listeners instead.
+        if session_live; then rollback;fi
+        runtime prepare || rollback
+    fi
 else
     if [ -n "$backend_was_on" ]; then runtime backend stop;fi
     # Migrate storage and reconcile the game module without opening either HTTP listener.

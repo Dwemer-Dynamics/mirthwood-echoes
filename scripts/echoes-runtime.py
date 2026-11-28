@@ -5,14 +5,17 @@ Without systemd (for example DwemerDistro's init), this helper supervises the sa
   session          root; holds the session lock, runs web-control.py as the console user and stops the backend on exit
   backend start|stop|status   root through the console user's narrow sudoers entry; start requires a live session
   prepare          root from install-service.sh; migrates storage and reconciles the module without HTTP listeners
-The backend runs as mirthwood_echoes through start-stop-daemon with a root-owned pidfile. Stop and status match the
-pidfile, the executable and the user, so no other process can be signalled. Nothing here reads caller-supplied paths.
+The backend runs as mirthwood_echoes in its own session. Its root-owned record holds the PID and the kernel start
+time; stop and status also match the user and the command line, and signal through a pidfd. A reused PID or a replaced
+dotnet executable cannot confuse them. Nothing here reads caller-supplied paths.
 """
 import fcntl
 import os
 from pathlib import Path
 import pwd
+import select
 import signal
+import stat as modes
 import subprocess
 import sys
 
@@ -24,11 +27,11 @@ STATE = "/var/lib/mirthwood-echoes"
 BACKEND_USER = "mirthwood_echoes"
 CONSOLE_USER = "mirthwood_echoes_console"
 DOTNET = "/usr/bin/dotnet"
-SSD = "/usr/sbin/start-stop-daemon"
 PIDFILE = RUN / "backend.pid"
 SESSION_LOCK = RUN / "session.lock"
 SWITCH_LOCK = RUN / "backend.lock"
 LOG = RUN / "backend.log"
+LOG_LIMIT = 8 << 20  # The session truncates the private backend log beyond this size.
 SYSTEMD_SESSION = ["/usr/bin/systemd-run", "--quiet", "--wait", "--pipe", "--collect",
                    "--service-type=exec", "--unit=mirthwood-echoes-console.service", "--property=User=mirthwood_echoes_console",
                    "--property=EnvironmentFile=/etc/mirthwood-echoes.env", "--property=TimeoutStopSec=10s",
@@ -96,19 +99,101 @@ def session_live():
     return False
 
 
-def match():
-    dotnet = os.path.realpath(DOTNET)
-    return ["--pidfile", str(PIDFILE), "--exec", dotnet, "--user", BACKEND_USER]
+def proc_stat(pid):
+    """Fields after the command name in /proc/<pid>/stat: [0] is the state and [19] the start time in clock ticks."""
+    return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+
+
+def expected_command(command):
+    # Recorded at exec and unaffected by a later dotnet upgrade; the installer's prepare run adds --prepare-install.
+    return (len(command) == 2 and command[0] in (DOTNET, os.path.realpath(DOTNET))
+            and command[1].startswith(os.path.realpath(BASE) + "/") and command[1].endswith("/Mirthwood.Echoes.Server.dll"))
+
+
+def owned():
+    """A pidfd for the recorded backend, or None. The pidfd is opened before the identity checks, so it cannot be reused."""
+    try:
+        fields = PIDFILE.read_text().split()
+    except FileNotFoundError:
+        return None
+    if not 1 <= len(fields) <= 2 or not all(f.isdigit() for f in fields):
+        raise OSError("Unexpected Echoes backend record.")
+    pid = int(fields[0])
+    try:
+        handle = os.pidfd_open(pid)
+    except ProcessLookupError:
+        return None
+    try:
+        stat = proc_stat(pid)
+        uid = int(next(l for l in Path(f"/proc/{pid}/status").read_text().splitlines() if l.startswith("Uid:")).split()[1])
+        command = [a.decode() for a in Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")[:-1]]
+        # A record from the first direct-mode release holds only the PID; the user and command line still bound it.
+        if (stat[0] != "Z" and (len(fields) == 1 or stat[19] == fields[1])
+                and uid == pwd.getpwnam(BACKEND_USER).pw_uid and expected_command(command)):
+            return handle
+    except (FileNotFoundError, ProcessLookupError, IndexError, StopIteration, UnicodeDecodeError):
+        pass
+    os.close(handle)
+    return None
 
 
 def status():
-    return subprocess.run([SSD, "--status", *match()], check=False).returncode == 0
+    handle = owned()
+    if handle is None:
+        return False
+    os.close(handle)
+    return True
+
+
+def exited(handle, seconds):
+    poller = select.poll()
+    poller.register(handle, select.POLLIN)
+    return bool(poller.poll(seconds * 1000))
 
 
 def stop():
     # TERM, then KILL after ten seconds, as the systemd unit's TimeoutStopSec does.
-    subprocess.run([SSD, "--stop", "--quiet", "--oknodo", "--retry", "TERM/10/KILL/5", "--remove-pidfile", *match()],
-                   check=True, timeout=40)
+    handle = owned()
+    if handle is not None:
+        try:
+            for signum, seconds in ((signal.SIGTERM, 10), (signal.SIGKILL, 5)):
+                try:
+                    signal.pidfd_send_signal(handle, signum)
+                except ProcessLookupError:
+                    break
+                if exited(handle, seconds):
+                    break
+            else:
+                raise OSError("The Echoes server did not stop.")
+        finally:
+            os.close(handle)
+    PIDFILE.unlink(missing_ok=True)
+
+
+def open_log():
+    # Root-owned and private; each start begins a fresh log, and the session bounds its size.
+    handle = os.open(LOG, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, 0o600)
+    info = os.fstat(handle)
+    if not modes.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        os.close(handle)
+        raise OSError("Unsafe Echoes backend log.")
+    os.fchown(handle, 0, 0)
+    os.fchmod(handle, 0o600)
+    os.ftruncate(handle, 0)
+    return handle
+
+
+def trim_log():
+    try:
+        handle = os.open(LOG, os.O_WRONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except OSError:  # no log yet, or not a plain file
+        return
+    try:
+        info = os.fstat(handle)
+        if modes.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size > LOG_LIMIT:
+            os.ftruncate(handle, 0)  # The backend appends, so it continues at the start of the emptied file.
+    finally:
+        os.close(handle)
 
 
 def start():
@@ -116,14 +201,30 @@ def start():
         raise OSError("Open the Mirthwood: Echoes companion to start the server.")
     if status():
         return
+    account = pwd.getpwnam(BACKEND_USER)
     app = os.path.realpath(APP)
-    subprocess.run([SSD, "--start", "--quiet", "--background", "--make-pidfile", *match(),
-                    "--chuid", BACKEND_USER, "--chdir", app, "--umask", "077", "--output", str(LOG),
-                    "--startas", os.path.realpath(DOTNET), "--", os.path.join(app, "Mirthwood.Echoes.Server.dll")],
-                   env=backend_env(), check=True, timeout=20)
+    log = open_log()
+    try:
+        child = subprocess.Popen([DOTNET, os.path.join(app, "Mirthwood.Echoes.Server.dll")], env=backend_env(), cwd=app,
+                                 user=account.pw_uid, group=account.pw_gid, extra_groups=[], umask=0o077,
+                                 start_new_session=True, stdin=subprocess.DEVNULL, stdout=log, stderr=log, close_fds=True)
+    finally:
+        os.close(log)
+    # The unreaped child keeps its PID until this helper exits, so its start time is read from the right process.
+    try:
+        record = RUN / ".backend.pid.new"
+        record.unlink(missing_ok=True)
+        handle = os.open(record, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644)
+        with os.fdopen(handle, "w") as out:
+            out.write(f"{child.pid} {proc_stat(child.pid)[19]}\n")
+        record.replace(PIDFILE)
+    except BaseException:
+        child.kill()  # Never leave a backend that stop and status cannot find.
+        child.wait()
+        raise
 
 
-def backend(operation):
+def backend(operation, session_lock=None):
     prepare_run()
     handle = locked(SWITCH_LOCK, True)
     try:
@@ -132,6 +233,9 @@ def backend(operation):
         start() if operation == "start" else stop()
         return 0
     finally:
+        # An ending session releases its lock before the switch lock, so a waiting start finds no session and refuses.
+        if session_lock is not None:
+            os.close(session_lock)
         os.close(handle)
 
 
@@ -178,14 +282,12 @@ def session():
             except subprocess.TimeoutExpired:
                 if ending:
                     console.kill()
+                trim_log()
         return code
     finally:
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
         signal.signal(signal.SIGHUP, signal.SIG_IGN)
-        try:
-            backend("stop")
-        finally:
-            os.close(lock)
+        backend("stop", session_lock=lock)
 
 
 def main(args):
