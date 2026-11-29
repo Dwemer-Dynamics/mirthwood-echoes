@@ -38,7 +38,7 @@ internal static class Program
                 await Until("!!document.querySelector('#default-model')");
                 if(assets!=null){
                     await Until("document.querySelector('#default-model').value==='swift' && document.activeElement?.id==='start-game'");
-                    await Until("document.querySelector('.ploofy-key img')?.naturalWidth===190 && document.querySelector('.ploofy-key img').alt==='Get a Ploofy key'");
+                    await Until("document.querySelector('.provider-title h2 + .ploofy-key img')?.naturalWidth===1254 && document.querySelector('.ploofy-key img').alt==='Get a Ploofy key' && !document.querySelector('.mast .ploofy-key')");
                     await CheckHeaderLink(core,opened);
                     using var header=File.Create(Path.Combine(folder,"ploofy-header.png"));
                     await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,header);
@@ -97,7 +97,7 @@ internal static class Program
 
     static async Task CheckHeaderLink(CoreWebView2 core,List<string> opened)
     {
-        const string link="document.querySelector('.mast .ploofy-key')";
+        const string link="document.querySelector('.provider-title .ploofy-key')";
         var url=JsonSerializer.Deserialize<string>(await core.ExecuteScriptAsync(link+".href"));
         if(url!=CompanionLinks.PloofyKeyUrl)throw new Exception("The header link does not match the allowlisted signup address.");
 
