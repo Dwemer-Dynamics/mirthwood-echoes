@@ -29,7 +29,7 @@ STEAM = "steam://rungameid/2272900"
 SWITCH = threading.Lock()
 STATIC = {"": ("index.html","text/html"), "index.html": ("index.html","text/html"), "app.js": ("app.js","text/javascript"),
           "journal.js": ("journal.js","text/javascript"), "style.css": ("style.css","text/css"), "valley.webp": ("valley.webp","image/webp"),
-          "echoes-wreath.png": ("echoes-wreath.png","image/png")}
+          "echoes-wreath.png": ("echoes-wreath.png","image/png"), "ploofy-key.png": ("ploofy-key.png","image/png")}
 
 def running():
     if DIRECT:return subprocess.run(["/usr/bin/sudo","-n",*RUNTIME,"status"],check=False,timeout=20,capture_output=True).returncode == 0

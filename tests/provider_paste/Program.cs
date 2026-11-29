@@ -38,6 +38,7 @@ internal static class Program
                 await Until("!!document.querySelector('#default-model')");
                 if(assets!=null){
                     await Until("document.querySelector('#default-model').value==='swift' && document.activeElement?.id==='start-game'");
+                    await Until("document.querySelector('.ploofy-key img')?.naturalWidth===190 && document.querySelector('.ploofy-key img').alt==='Get a Ploofy key'");
                     await CheckHeaderLink(core,opened);
                     using var header=File.Create(Path.Combine(folder,"ploofy-header.png"));
                     await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,header);
@@ -86,6 +87,7 @@ internal static class Program
             "/app.js"=>("app.js","application/javascript"),
             "/journal.js"=>("journal.js","application/javascript"),
             "/echoes-wreath.png"=>("echoes-wreath.png","image/png"),
+            "/ploofy-key.png"=>("ploofy-key.png","image/png"),
             "/valley.webp"=>("valley.webp","image/webp"),
             _=>("", "")
         };
