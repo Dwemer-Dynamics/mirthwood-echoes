@@ -12,6 +12,10 @@
 
 ## In progress
 
+- [ ] Open Echoes as an ordinary default-browser page served from DwemerDistro startup to shutdown, without a required companion window, WebView2 or window lease. Keep the no-game installation working and the Start Game wording honest.
+  On 2026-11-28 the backend half landed in source: `echoes-runtime.py web start|stop|status` and its separate `capabilities` command, `web-control.py --browser` with `GET /api/control/runtime`, the installer and updater, a `.url` desktop shortcut, and DwemerDistro-Core `start_env` hooks. A disposable `/tmp` fixture covered durability, idempotence, listener users, loopback, switches, Exit, upgrade, a killed supervisor, decoy records, companion conflict and the no-game case. That fixture used a stand-in backend and a stand-in for sudo. The frontend, Launcher and dashboard, the real installer, real dotnet, a browser and Steam are unverified.
+  On 2026-11-28 a review correction made the updater choose the shortcut from the installed helper's `capabilities` report. A browser-capable DwemerDistro gets the `.url`. A distro with systemd keeps the companion `.lnk`, and an unreadable report stops the updater without changing the desktop. A failed `web start` now always kills and reaps its own supervisor, and readiness requires that supervisor's live recorded console with the installed application and release. Offline checks covered the updater against a scratch desktop with a stubbed `wsl.exe`, and the helper in a `/tmp` fixture on DwemerAI4Skyrim3. The frontend, Launcher and dashboard changes are now in source and compiled. No visual check, real installer run, browser, Steam or game launch has verified them.
+
 ## Completed
 
 - [x] Give each speaking resident their current place, calendar, nearby people, weather and landmarks. Include every knowable event today and the next public notice in private Talk, passing remarks, groups and generated quest dialogue. Preserve interrupted activities, the source of local news, privacy, and evidence of what happened after an earlier plan.
