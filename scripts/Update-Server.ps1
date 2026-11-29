@@ -58,7 +58,9 @@ $programs=[Environment]::GetFolderPath('Programs')
 $startMenuLink=Join-Path $programs 'Mirthwood Echoes.lnk'
 $explorer=Join-Path $env:WINDIR 'explorer.exe'
 # Leave synced desktops alone. The Start menu is local, and can also be the target of a Public Desktop shortcut.
-$syncedDesktop=@($env:OneDrive,$env:OneDriveConsumer,$env:OneDriveCommercial) | Where-Object {
+$oneDriveAccounts=Get-ChildItem -LiteralPath 'HKCU:\Software\Microsoft\OneDrive\Accounts' -ErrorAction SilentlyContinue |
+  ForEach-Object {$_.GetValue('UserFolder')}
+$syncedDesktop=@($env:OneDrive,$env:OneDriveConsumer,$env:OneDriveCommercial)+@($oneDriveAccounts) | Where-Object {
   $_ -and ($desktop -eq $_.TrimEnd('\') -or $desktop.StartsWith($_.TrimEnd('\')+'\',[StringComparison]::OrdinalIgnoreCase))
 } | Select-Object -First 1
 # A browser-capable distro gets an Internet Shortcut to the loopback page. A systemd distro keeps the companion shortcut.
@@ -228,6 +230,11 @@ if($(if($browser){Test-CompanionLink $otherLink}else{Test-WebLink $otherLink})){
 if(Test-PlayLink $legacyLink $legacyRoot 'Mirthwood.Play.exe'){Remove-Item -LiteralPath $legacyLink}
 } else {
   Write-Output 'The Echoes shortcut is in the Start menu because the personal Desktop is synced with OneDrive.'
+  if((Test-CompanionLink $companionLink) -or (Test-WebLink $webLink) -or
+     (Test-PlayLink $previousLink $launcherRoot 'Mirthwood.Echoes.Play.exe') -or
+     (Test-PlayLink $legacyLink $legacyRoot 'Mirthwood.Play.exe')){
+    Write-Warning 'An older Echoes shortcut is still on the synced Desktop. Use Mirthwood Echoes in the Start menu.'
+  }
 }
 # Old launchers are generated files. Verify the foundation installer's fingerprints
 # before retiring them, and leave any independently added files or running copy alone.
@@ -267,5 +274,5 @@ foreach($old in @($generations | Select-Object -Skip 1)){
   if($running -contains (Join-Path $resolved 'Mirthwood.Echoes.Play.exe')){continue}
   Remove-Item -LiteralPath $resolved -Recurse -Force
 }
-Write-Output "Start menu shortcut: $displayName"
+Write-Output "Start menu shortcut: Mirthwood Echoes"
 if(!$syncedDesktop){Write-Output "Desktop shortcut: $displayName"}
