@@ -9,6 +9,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <Description>Mirthwood: Echoes desktop companion</Description>
+    <ApplicationIcon>mirthwood-echoes.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <Content Include="mirthwood-echoes.ico" CopyToPublishDirectory="PreserveNewest" />

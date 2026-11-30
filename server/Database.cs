@@ -2,7 +2,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Npgsql;
 
-public sealed record RuntimePaths(string State, string Game, string Saves);
+// Game is null when no Mirthwood installation is configured. The server then runs without a game.
+public sealed record RuntimePaths(string State, string? Game, string Saves);
 public sealed class Database(NpgsqlDataSource source)
 {
     public NpgsqlDataSource Source => source;

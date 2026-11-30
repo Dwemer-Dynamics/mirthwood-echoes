@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../launcher/ProviderClipboard.cs" Link="ProviderClipboard.cs" />
+    <Compile Include="../../launcher/CompanionLinks.cs" Link="CompanionLinks.cs" />
     <Using Include="Mirthwood.Echoes.Tests.PasteFixture" Alias="Clipboard" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
   </ItemGroup>

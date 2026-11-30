@@ -61,7 +61,7 @@ public sealed class GameProbes(CharacterJournal journal,NativeProfile native,Pro
             if(wire.Length+part.Length>8192)throw new UserError("The live test response was too long.",502);
             wire.Append(part);return Task.CompletedTask;
         },ct);
-        var data=JsonNode.Parse(wire.ToString()) as JsonObject??throw new UserError("The live test response was unreadable.",502);
+        var data=JsonNode.Parse(DialogueOutput.JsonEnvelope(wire.ToString())) as JsonObject??throw new UserError("The live test response was unreadable.",502);
         var answer=new JsonObject{["topic"]=TalkTopics.Resolve(data.S("topic"),words),["provider"]=options.Provider,["model"]=model};
         foreach(var key in new[]{"warm","neutral","cool"})answer[key]=data.Required(key,500);
         lock(gate)p.LiveAnswer=answer;

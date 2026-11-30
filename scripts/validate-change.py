@@ -115,28 +115,48 @@ def package_inventory(package):
     return files
 
 
-def check_bundle(package, inventory):
+def release_matches(manifest):
+    """Main releases are vX.Y.Z; Beta releases are vX.Y.Z-beta.N. A manifest without a channel is Main."""
+    version = manifest.get("version")
+    channel = manifest.get("channel", "main")
+    release = manifest.get("release", version)
+    if not isinstance(version, str) or not re.fullmatch(r"\d+\.\d+\.\d+", version, re.ASCII):
+        return False
+    if channel == "main":
+        return release == version
+    return channel == "beta" and isinstance(release, str) and \
+        re.fullmatch(re.escape(version) + r"-beta\.[1-9]\d*", release, re.ASCII) is not None
+
+
+def check_bundle(package, inventory, server_only=False):
     manifest = json.loads((package / BUNDLE / "manifest.json").read_bytes())
+    if manifest.get("package") != ("server-only" if server_only else "full"):
+        raise ValueError("The bundle manifest does not declare the package kind that was built.")
     version = ET.parse(ROOT / "Directory.Build.props").findtext("PropertyGroup/Version")
     if (manifest["id"], manifest["name"], manifest["version"]) != ("mirthwood-echoes", "Mirthwood: Echoes", version):
         raise ValueError("Server bundle identity or version differs from the source.")
+    if not release_matches(manifest):
+        raise ValueError("Server bundle release channel or label is invalid.")
     rows = manifest["files"]
     declared = {row["path"]: row["sha256"].lower() for row in rows}
     if len({path.casefold() for path in declared}) != len(rows):
         raise ValueError("Duplicate Windows destination in the bundle manifest.")
     bundled = {key[len(BUNDLE):]: digest for key, digest in inventory.items()
                if key.startswith(BUNDLE) and key != BUNDLE + "manifest.json"}
-    if declared != bundled or [row["path"] for row in rows if row["kind"] == "module"] != [MODULE]:
+    modules = [row["path"] for row in rows if row["kind"] == "module"]
+    if declared != bundled or modules != ([] if server_only else [MODULE]):
         raise ValueError("Bundle contents, module path or file hashes differ from the manifest.")
-    compiled = ROOT / "module/bin/Release/net472/Mirthwood.Echoes.dll"
-    if declared[MODULE] != sha256(compiled):
+    if server_only and any(row["kind"] != "voices" for row in rows):
+        raise ValueError("A server-only bundle may carry only the voice files.")
+    if not server_only and declared[MODULE] != sha256(ROOT / "module/bin/Release/net472/Mirthwood.Echoes.dll"):
         raise ValueError("The server contains a different module from the one just built.")
     required = {"Update-Server.ps1", "install-service.sh", "upgrade-identity.py", "Test-Game.ps1", "README.md",
-                "app/Mirthwood.Echoes.Server.dll", "app/web-control.py", "app/libpocketsphinx.so",
+                "app/Mirthwood.Echoes.Server.dll", "app/web-control.py", "app/echoes-runtime.py", "app/libpocketsphinx.so",
                 "launcher/Mirthwood.Echoes.Play.exe", "launcher/mirthwood-echoes.ico"}
     if missing := required.difference(inventory):
         raise ValueError("Missing package files: " + ", ".join(sorted(missing)))
-    return {"version": version, "moduleSha256": declared[MODULE], "files": inventory}
+    return {"version": version, "channel": manifest.get("channel", "main"), "release": manifest.get("release", version),
+            "kind": manifest["package"], "moduleSha256": None if server_only else declared[MODULE], "files": inventory}
 
 
 def check_sources(paths):
@@ -196,9 +216,15 @@ def run_gate(args, base, head, paths, tier):
                 command.extend(["-GameDir", args.game_dir])
             if args.loader_zip:
                 command.extend(["-LoaderZip", args.loader_zip])
+            if args.server_only:
+                command.append("-ServerOnly")
+            if args.beta:
+                command.extend(["-Channel", "beta", "-Beta", str(args.beta)])
             subprocess.run(command, cwd=ROOT, check=True)
-            result["package"] = check_bundle(package, package_inventory(package))
-            result["checks"].append("Release server, companion, compiled module and complete package inventory")
+            result["package"] = check_bundle(package, package_inventory(package), args.server_only)
+            result["checks"].append("Release server, companion and complete server-only package inventory (no game module)"
+                                    if args.server_only else
+                                    "Release server, companion, compiled module and complete package inventory")
             dependencies = {
                 "tests/native_talk/NativeTalkProbe.csproj": ("tests/native_talk/",),
                 "tests/provider_paste/ProviderPaste.csproj": ("tests/provider_paste/", "launcher/ProviderClipboard.cs"),
@@ -206,6 +232,10 @@ def run_gate(args, base, head, paths, tier):
             }
             shared_build_change = bool(PROJECT_FILES.intersection(paths))
             for project, inputs in dependencies.items():
+                # The native Talk probe references the game assemblies; a server-only run records that it was skipped.
+                if args.server_only and project == "tests/native_talk/NativeTalkProbe.csproj":
+                    result["checks"].append("Skipped " + project + " (needs the game)")
+                    continue
                 if (ROOT / project).is_file() and (shared_build_change or any(p.startswith(inputs) for p in paths)):
                     command = ["dotnet", "build", project, "-c", "Release", "--nologo"]
                     if args.game_dir:
@@ -246,6 +276,10 @@ def main():
     run.add_argument("--game-dir", help="Licensed Steam Mirthwood directory")
     run.add_argument("--loader-zip", help="Verified BepInEx archive")
     run.add_argument("--foundation", action="store_true", help="Include the isolated WSL foundation suite")
+    run.add_argument("--server-only", action="store_true",
+                     help="Build and verify a server-only package without the game module, loader or game references")
+    run.add_argument("--beta", type=int, choices=range(1, 1000), metavar="N",
+                     help="Build the package as Beta release <Version>-beta.N instead of a Main release")
     run.add_argument("--distro", default="ReignServer", help="Prepared WSL distro containing the Echoes prerequisites")
     modes.add_parser("status")
     verify = modes.add_parser("verify-package")
@@ -262,7 +296,8 @@ def main():
             raise ValueError("A passing Echoes package receipt is required.")
         if package_inventory(args.package) != report["package"]["files"]:
             raise ValueError("Package inventory differs from the validated artifact.")
-        print(f"Verified complete server package for {report['head']} ({report['runId']}).")
+        kind = report["package"].get("kind", "full")
+        print(f"Verified complete {kind} server package for {report['head']} ({report['runId']}).")
         return
     if args.mode == "plan" and args.paths:
         paths = list(dict.fromkeys(path.replace("\\", "/") for path in args.paths))

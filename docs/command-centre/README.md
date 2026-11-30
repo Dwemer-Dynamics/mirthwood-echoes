@@ -59,6 +59,29 @@ A push uploads a branch. A draft PR presents its commits for review. Record an i
 
 Retain completed receipts and required packages under `E:\CodexStorage\Projects\MirthwoodEchoes`. If deployment, tester distribution or a handoff needs the candidate, retain the complete run directory, including the server package. Verify the destination against the receipt, record both locations and the receipt's SHA-256 in the ledger, and keep the last verified copy. Fast-forward a clean shared checkout. Before removing a released worktree with Git, check that its active chats and harness consumers have usable working directories. Retire its verified merged branch. When archiving a finished chat, follow the current storage policy for full available history, exact native originals and project-scoped lessons on E:.
 
+## Release channels and versions
+
+Echoes follows the other Dwemer servers. The production branch `mirthwood-echoes` is the **Main** channel, `dev` is the **Beta** channel and `unstable` is development with no release. `Version` in `Directory.Build.props` stays numeric `major.minor.patch` for the module, server and companion, because BepInEx reads it as a `System.Version`. Promotion PRs carry the same version from `unstable` through `dev` to `mirthwood-echoes`. Change it only for an authorised version bump.
+
+| Channel | Source | GitHub release | Tag | Asset | Manifest `channel` / `release` |
+| --- | --- | --- | --- | --- | --- |
+| Main | `mirthwood-echoes` | published, not a prerelease | `vX.Y.Z` | `Mirthwood-Echoes-Server-X.Y.Z.zip` | `main` / `X.Y.Z` |
+| Beta | `dev` | published prerelease | `vX.Y.Z-beta.N` | `Mirthwood-Echoes-Server-X.Y.Z-beta.N.zip` | `beta` / `X.Y.Z-beta.N` |
+
+`py -3 scripts/release-plan.py mirthwood-echoes` or `py -3 scripts/release-plan.py dev --beta N` prints the exact tag, asset name, prerelease flag, manifest fields and build arguments. It publishes nothing.
+
+Validate feature and fix branches against `origin/unstable`, as above. A release candidate needs a different base. `dev` and `mirthwood-echoes` receive `unstable`'s commits by promotion, so measured from `origin/unstable` a candidate usually has no changed paths and the validator stops with "There are no changed paths at this base and head." For a clean checkout of `dev` (Beta) or `mirthwood-echoes` (Main), use the previous qualified release of that channel as the base: its fetched tag, `vX.Y.Z-beta.N` or `vX.Y.Z`, or the `head` commit in that release's passing package receipt. If no qualified release exists yet, ask the coordinator to name the baseline commit rather than substituting `origin/unstable`. Run `plan`, `status` and `run` against that base. The plan must report `"tier": "package"`. A `policy` tier means no product path changed since that release, so it cannot be a release candidate. For example, after Beta 2 of 0.9.2:
+
+```powershell
+py -3 scripts/validate-change.py plan --base v0.9.2-beta.2
+py -3 scripts/validate-change.py status
+py -3 scripts/validate-change.py run --base v0.9.2-beta.2 --beta 3
+```
+
+A Main candidate omits `--beta`. Outside the validator, pass `-Channel beta -Beta N` to `Build-Server.ps1`. The companion's product version becomes `X.Y.Z-beta.N` while the module keeps `X.Y.Z`. A manifest without `channel` and `release`, such as 0.9.0, is a Main package. The updater, the validator and the DwemerDistro launcher reject a manifest whose channel and release disagree with its version.
+
+The DwemerDistro launcher offers **Main** and **Beta** for ECHOES. It reads the public release list, which excludes drafts. Main installs the highest `vX.Y.Z` that is not a prerelease. Beta installs the highest `vX.Y.Z-beta.N` prerelease. When the selected channel has no matching release, the launcher says so and does not substitute the other channel. It installs a download only when the package manifest matches the selected release's version, channel and label. **Install from package…** accepts any valid package and names its channel. Creating, publishing or promoting a release, and changing a draft, each need separate user authority. Attach the validated package ZIP under the planned asset name to a draft first and publish it only when authorised.
+
 ## How the module reaches the player
 
 `scripts/Build-Server.ps1` compiles the BepInEx module, publishes the server and launcher, and writes a versioned manifest and file hashes into `app/bundle` inside `Mirthwood-Echoes-Server`. Use a fresh worktree for an installation or distribution candidate to exclude stale build outputs. The validator prints the path to `receipt.json`. The validated package is the sibling `Mirthwood-Echoes-Server` directory. For an authorised installation, select that run (or its verified retained copy) and pass the package's absolute path to its own updater.

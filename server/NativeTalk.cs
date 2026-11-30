@@ -64,7 +64,7 @@ public sealed partial class Conversation
                 var trace = new {run,turn=id,day,provider=opt.Provider,model,recaps=facts["conversationRecaps"] ?? new JsonArray()};
                 Console.WriteLine("Echoes Talk recall " + JsonSerializer.Serialize(trace));
             }
-            var packet=JsonNode.Parse(wire.ToString()) as JsonObject??throw new UserError("The model returned an unreadable Talk reply.",502);
+            var packet=JsonNode.Parse(DialogueOutput.JsonEnvelope(wire.ToString())) as JsonObject??throw new UserError("The model returned an unreadable Talk reply.",502);
             string flow=packet.S("flow").Trim().ToLowerInvariant();
             if(flow is not ("follow" or "invite" or "open" or "leave"))flow="";
             bool playerLeaves=flow=="leave";
