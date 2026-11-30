@@ -18,7 +18,7 @@ def check_talk_retries(api, model, say, twin, checked, legacy_packet):
             "cool":"I prefer to fish alone.","farewells":{"warm":"Take care, friend.","neutral":"Be well.","cool":"Good day."},
             "commitments":[{"speaker":"npc","quote":"I will teach you to fish tomorrow."}]}
     key=turn["text"]
-    model.samples[key]=json.dumps(answer)
+    model.samples[key]="```json\n"+json.dumps(answer)+"\n```"
     model.mode="stream"
     started, release = Event(), Event()
     model.gates[key] = (started, release)
