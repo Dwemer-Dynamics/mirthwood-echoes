@@ -7,7 +7,7 @@ using Npgsql;
 bool prepareOnly=args is ["--prepare-install"];
 var builder=WebApplication.CreateBuilder(new WebApplicationOptions{Args=prepareOnly?[]:args,ContentRootPath=AppContext.BaseDirectory});
 var paths=new RuntimePaths(Environment.GetEnvironmentVariable("MIRTHWOOD_ECHOES_STATE")??"/var/lib/mirthwood-echoes",
-    Environment.GetEnvironmentVariable("MIRTHWOOD_ECHOES_GAME")??"/mnt/c/SteamLibrary/steamapps/common/Mirthwood",
+    Environment.GetEnvironmentVariable("MIRTHWOOD_ECHOES_GAME") is {Length:>0} configuredGame?configuredGame:null,
     Environment.GetEnvironmentVariable("MIRTHWOOD_ECHOES_SAVES")??throw new InvalidOperationException("Configure MIRTHWOOD_ECHOES_SAVES."));
 Directory.CreateDirectory(paths.State);
 int port=int.Parse(Environment.GetEnvironmentVariable("MIRTHWOOD_ECHOES_PORT")??"17841");
@@ -33,7 +33,7 @@ await IdentityUpgrade.ReprotectKeys(paths, app.Services.GetRequiredService<Datab
 if(prepareOnly){
     var installation=await app.Services.GetRequiredService<ModuleInstaller>().Check(CancellationToken.None);
     Console.WriteLine(installation.Detail);
-    Environment.ExitCode=installation.Status is "ready" or "waiting_for_game_exit" or "conflict"?0:1;
+    Environment.ExitCode=installation.Status is "ready" or "waiting_for_game_exit" or "conflict" or "game_missing" or "module_unavailable"?0:1;
     await app.DisposeAsync();
     return;
 }

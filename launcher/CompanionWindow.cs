@@ -10,6 +10,8 @@ internal sealed class CompanionWindow : Form
         ForeColor=Color.FromArgb(51,66,48),BackColor=Color.FromArgb(240,235,216),Font=new Font("Georgia",15)};
     readonly SemaphoreSlim transition=new(1);
     readonly System.Windows.Forms.Timer pulse=new(){Interval=1500};
+    readonly Icon? windowIcon=File.Exists(IconPath)?new Icon(IconPath):null;
+    static string IconPath=>Path.Combine(AppContext.BaseDirectory,"mirthwood-echoes.ico");
     WindowSession? session;
     bool initialized,ending,closed,restoreBackend,backendOn;
     bool Up=>initialized&&!ending&&Visible&&WindowState!=FormWindowState.Minimized;
@@ -17,6 +19,7 @@ internal sealed class CompanionWindow : Form
 
     public CompanionWindow()
     {
+        if(windowIcon is not null)Icon=windowIcon;
         Text=ModIdentity.Name;StartPosition=FormStartPosition.CenterScreen;ClientSize=new Size(1160,800);MinimumSize=new Size(440,420);
         Controls.Add(browser);Controls.Add(notice);ShowNotice("Opening Mirthwood: Echoes…");
         Shown+=async (_,_)=>await Initialize();
@@ -52,7 +55,12 @@ internal sealed class CompanionWindow : Form
             core.Settings.IsStatusBarEnabled=false;core.Settings.AreDevToolsEnabled=false;
             await ProviderClipboard.Attach(core,()=>Up&&ContainsFocus);
             core.NavigationStarting+=(_,e)=>{if(!e.Uri.StartsWith(Address,StringComparison.Ordinal))e.Cancel=true;};
-            core.NewWindowRequested+=(_,e)=>e.Handled=true;
+            CompanionLinks.Attach(core,Address,()=>Up&&ContainsFocus,url=>{
+                try{using var opened=Process.Start(new ProcessStartInfo(url){UseShellExecute=true});}
+                catch(System.ComponentModel.Win32Exception){
+                    MessageBox.Show(this,"Open ploofy.ai in your browser to get an API key.",ModIdentity.Name);
+                }
+            });
             core.ProcessFailed+=(_,e)=>{
                 if(!ending&&e.ProcessFailedKind is CoreWebView2ProcessFailedKind.BrowserProcessExited or CoreWebView2ProcessFailedKind.RenderProcessExited or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive)
                     Close();
@@ -136,5 +144,6 @@ internal sealed class CompanionWindow : Form
     {
         if(disposing){pulse.Dispose();session?.End();}
         base.Dispose(disposing);
+        if(disposing)windowIcon?.Dispose();
     }
 }

@@ -2,11 +2,19 @@
 
 ## Inbox
 
+- [ ] Offer Ploofy as the default text provider on new setups and link players to its key signup beside the provider settings heading.
+  On 2026-11-28 the Ploofy connector was prepared with the Swift model selected and the normal provider settings available. Authenticated Ploofy dialogue awaits the maintainer’s test key.
 - [ ] Assign each resident a random matching voice in their campaign. Use every voice in each cast before the next round, keep assignments across reloads and save changes, and give replacements their own draw.
   On 2026-11-23 the offline regression covered three rounds for each 16-voice cast, player overrides, roster changes, concurrent draws and recovery after a failed write. Separate processes using Mirthwood’s Mono runtime reopened the same assignments.
   On 2026-11-23 independent review reproduced a second draw for the same resident when another mod changed JSON formatting. The voice pool now controls how it reads and writes resident keys and cast files.
+- [ ] Publish Echoes through Main and Beta release channels that the DwemerDistro launcher can select, without automatic publication.
+  On 2026-11-28 the release contract was defined: Main is `vX.Y.Z` from `mirthwood-echoes`, Beta is the prerelease `vX.Y.Z-beta.N` from `dev`, and the manifest records `channel` and `release` beside the numeric module version. Offline fixture probes covered the updater and validator manifest rule, the release plan and the builder's argument guards. A package build and a published release remain unverified.
 
 ## In progress
+
+- [ ] Open Echoes as an ordinary default-browser page served from DwemerDistro startup to shutdown, without a required companion window, WebView2 or window lease. Keep the no-game installation working and the Start Game wording honest.
+  On 2026-11-28 the backend half landed in source: `echoes-runtime.py web start|stop|status` and its separate `capabilities` command, `web-control.py --browser` with `GET /api/control/runtime`, the installer and updater, a `.url` desktop shortcut, and DwemerDistro-Core `start_env` hooks. A disposable `/tmp` fixture covered durability, idempotence, listener users, loopback, switches, Exit, upgrade, a killed supervisor, decoy records, companion conflict and the no-game case. That fixture used a stand-in backend and a stand-in for sudo. The frontend, Launcher and dashboard, the real installer, real dotnet, a browser and Steam are unverified.
+  On 2026-11-28 a review correction made the updater choose the shortcut from the installed helper's `capabilities` report. A browser-capable DwemerDistro gets the `.url`. A distro with systemd keeps the companion `.lnk`, and an unreadable report stops the updater without changing the desktop. A failed `web start` now always kills and reaps its own supervisor, and readiness requires that supervisor's live recorded console with the installed application and release. Offline checks covered the updater against a scratch desktop with a stubbed `wsl.exe`, and the helper in a `/tmp` fixture on DwemerAI4Skyrim3. The frontend, Launcher and dashboard changes are now in source and compiled. No visual check, real installer run, browser, Steam or game launch has verified them.
 
 ## Completed
 

@@ -93,16 +93,22 @@ internal sealed class DialogueOutput(Func<string,Task> speak)
         }
         return false;
     }
+    internal static string JsonEnvelope(string response)
+    {
+        var envelope=response.Trim();
+        if(!envelope.StartsWith("```",StringComparison.Ordinal))return envelope;
+        int firstLine=envelope.IndexOf('\n');
+        if(firstLine<0 || !envelope.EndsWith("```",StringComparison.Ordinal) || firstLine>=envelope.Length-3)return "";
+        if(envelope[..firstLine].TrimEnd() is not ("```" or "```json"))return "";
+        return envelope[(firstLine+1)..^3];
+    }
+
     public Review Finish(string player,Guid turn,JsonNode? recall)
     {
         if(!closed||string.IsNullOrWhiteSpace(Reply))throw new UserError("The model did not finish its spoken reply.",502);
         Review Unavailable()=>new("unavailable",[]);
         JsonElement doc;
-        var envelope=wire.ToString().Trim();
-        if(envelope.StartsWith("```",StringComparison.Ordinal)){
-            if(!envelope.EndsWith("```",StringComparison.Ordinal))return Unavailable();
-            envelope=envelope[(envelope.IndexOf('\n')+1)..^3];
-        }
+        var envelope=JsonEnvelope(wire.ToString());
         try{doc=JsonSerializer.Deserialize<JsonElement>(envelope);}catch(JsonException){return Unavailable();}
         if(doc.ValueKind==JsonValueKind.Object&&doc.TryGetProperty("learned",out var learning))
             Knowledge=CharacterKnowledge.Hints(JsonNode.Parse(learning.GetRawText()));

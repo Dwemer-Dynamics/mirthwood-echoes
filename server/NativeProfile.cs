@@ -24,6 +24,7 @@ public sealed class NativeProfile
 
     public NativeProfile(RuntimePaths paths)
     {
+        if (paths.Game is null) return;
         var data = Path.Combine(paths.Game, "Mirthwood_Data");
         knownAssembly = Matches(Path.Combine(data,"Managed","Assembly-CSharp.dll"),catalog.S("assemblySha256"));
         knownAssets = knownAssembly && Matches(Path.Combine(data,"resources.assets"),catalog.S("resourcesSha256"));

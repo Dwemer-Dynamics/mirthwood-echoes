@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.DataProtection;
 
 public sealed record Provider(string Id,string Name,string Url);
 public sealed record Profile(string DefaultModel="",string Conversation="",string Memory="",string Endpoint="",string Secret="",string CodexHost="service",string ConversationEffort="");
-public sealed record Options(string Provider="nanogpt",int ReplyTokens=96,int DailyDays=2)
+public sealed record Options(string Provider="ploofy",int ReplyTokens=96,int DailyDays=2)
 {
     public int PositiveDesireCostPercent {get;init;}=25;
 }
@@ -16,6 +16,7 @@ public sealed class Providers(Database db,IDataProtectionProvider protection,Htt
 {
     // IDs and endpoint conventions from ReignServer / Modules/Platform/LlmProviderProfiles.cs.
     public static readonly Provider[] Catalog=[
+        new("ploofy","Ploofy","https://ploofy.ai/llm/v1/chat/completions"),
         new("nanogpt","NanoGPT","https://nano-gpt.com/api/v1/chat/completions"),
         new("openrouter","OpenRouter","https://openrouter.ai/api/v1/chat/completions"),
         new("ollama_cloud","Ollama Cloud","https://ollama.com/v1/chat/completions"),
@@ -27,7 +28,8 @@ public sealed class Providers(Database db,IDataProtectionProvider protection,Htt
     readonly ProviderQueue queue=new();
     public static Provider Find(string id)=>Catalog.FirstOrDefault(p=>p.Id==id)??throw new UserError("Unknown provider.");
     public async Task<Options> Options()=> (await db.Config("options"))?.Deserialize<Options>(Database.Json)??new();
-    async Task<Profile> Get(string id)=> (await db.Config("profile/"+Find(id).Id))?.Deserialize<Profile>(Database.Json)??new();
+    async Task<Profile> Get(string id)=> (await db.Config("profile/"+Find(id).Id))?.Deserialize<Profile>(Database.Json)
+        ??new Profile(DefaultModel:id=="ploofy"?"swift":"");
     public async Task<object> Public(string id)
     {
         var p=await Get(id);
