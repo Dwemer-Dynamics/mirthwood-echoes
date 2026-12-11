@@ -4,6 +4,10 @@
 
 - [ ] Offer Ploofy as the default text provider on new setups and link players to its key signup beside the provider settings heading.
   On 2026-11-28 the Ploofy connector was prepared with the Swift model selected and the normal provider settings available. Authenticated Ploofy dialogue awaits the maintainer’s test key.
+
+- [ ] Keep the Windows launch shortcut usable when Echoes updates replace the launcher.
+  On 2026-11-29 the updater was changed to refresh a per-user Start menu entry for either runtime and avoid writing to a OneDrive-synced personal Desktop. A Public Desktop shortcut can open the same Start menu entry.
+
 - [ ] Assign each resident a random matching voice in their campaign. Use every voice in each cast before the next round, keep assignments across reloads and save changes, and give replacements their own draw.
   On 2026-11-23 the offline regression covered three rounds for each 16-voice cast, player overrides, roster changes, concurrent draws and recovery after a failed write. Separate processes using Mirthwood’s Mono runtime reopened the same assignments.
   On 2026-11-23 independent review reproduced a second draw for the same resident when another mod changed JSON formatting. The voice pool now controls how it reads and writes resident keys and cast files.

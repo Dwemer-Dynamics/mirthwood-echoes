@@ -54,6 +54,15 @@ $displayName=$manifest.name
 $launcherRoot=Join-Path $env:LOCALAPPDATA 'MirthwoodEchoes\Play'
 $legacyRoot=Join-Path $env:LOCALAPPDATA 'MirthwoodAI\Play'
 $desktop=[Environment]::GetFolderPath('DesktopDirectory')
+$programs=[Environment]::GetFolderPath('Programs')
+$startMenuLink=Join-Path $programs 'Mirthwood Echoes.lnk'
+$explorer=Join-Path $env:WINDIR 'explorer.exe'
+# Leave synced desktops alone. The Start menu is local, and can also be the target of a Public Desktop shortcut.
+$oneDriveAccounts=Get-ChildItem -LiteralPath 'HKCU:\Software\Microsoft\OneDrive\Accounts' -ErrorAction SilentlyContinue |
+  ForEach-Object {$_.GetValue('UserFolder')}
+$syncedDesktop=@($env:OneDrive,$env:OneDriveConsumer,$env:OneDriveCommercial)+@($oneDriveAccounts) | Where-Object {
+  $_ -and ($desktop -eq $_.TrimEnd('\') -or $desktop.StartsWith($_.TrimEnd('\')+'\',[StringComparison]::OrdinalIgnoreCase))
+} | Select-Object -First 1
 # A browser-capable distro gets an Internet Shortcut to the loopback page. A systemd distro keeps the companion shortcut.
 # The installed helper's capabilities report decides; the companion files are deployed in both cases.
 $webAddress='http://127.0.0.1:17841/'
@@ -103,9 +112,6 @@ if(!$capabilities -or $capabilities.application -cne 'mirthwood-echoes' -or ($ca
 }
 $browser=$capabilities.web -and !$capabilities.systemd
 if($browser){$link=$webLink;$otherLink=$companionLink}else{$link=$companionLink;$otherLink=$webLink}
-if((Test-Path -LiteralPath $link) -and !$(if($browser){Test-WebLink $link}else{Test-CompanionLink $link})){
-  throw "The server was installed, but a different shortcut already uses $link. Move it and run Update-Server.ps1 again."
-}
 $sourceFiles=@(Get-ChildItem -LiteralPath $sourceRoot -File -Recurse | Where-Object Extension -notin @('.pdb','.xml') | Sort-Object FullName)
 $fileHashes=($sourceFiles | ForEach-Object { $_.FullName.Substring($sourceRoot.Length+1)+':'+(Get-FileHash -LiteralPath $_.FullName).Hash }) -join '|'
 $sha=[Security.Cryptography.SHA256]::Create()
@@ -126,6 +132,39 @@ $icon=Join-Path $launch $iconName
 if((Get-FileHash -LiteralPath $icon).Hash -ne $iconHash){throw 'Could not verify the installed Echoes shortcut icon.'}
 $exe=Join-Path $launch 'Mirthwood.Echoes.Play.exe'
 $iconLocation="$icon,0"
+# Public Desktop links can use this icon without depending on a generation that the updater may retire.
+$menuIcon=Join-Path $launcherRoot $iconName
+if(!(Test-Path -LiteralPath $menuIcon) -or (Get-FileHash -LiteralPath $menuIcon).Hash -ne $iconHash){
+  [IO.File]::Copy($icon,$menuIcon,$true)
+}
+$menuIconLocation="$menuIcon,0"
+$menuTarget=if($browser){$explorer}else{$exe}
+$menuArgs=if($browser){$webAddress}else{''}
+if(Test-Path -LiteralPath $startMenuLink){
+  $prior=$shell.CreateShortcut($startMenuLink)
+  $ownedBrowser=$prior.TargetPath -ieq $explorer -and $prior.Arguments -ceq $webAddress -and
+    (Test-Generated ($prior.IconLocation -replace ',0$','') $launcherRoot $iconName)
+  if(!(Test-CompanionLink $startMenuLink) -and !$ownedBrowser){
+    throw "The server was installed, but a different shortcut already uses $startMenuLink."
+  }
+}
+$menuShortcut=$shell.CreateShortcut($startMenuLink)
+$menuShortcut.TargetPath=$menuTarget
+$menuShortcut.Arguments=$menuArgs
+$menuShortcut.WorkingDirectory=$launch
+$menuShortcut.IconLocation=$menuIconLocation
+$menuShortcut.Description="Open $displayName."
+$menuShortcut.Save()
+$savedMenu=$shell.CreateShortcut($startMenuLink)
+if(!(Test-Path -LiteralPath $startMenuLink -PathType Leaf) -or $savedMenu.TargetPath -ine $menuTarget -or
+   $savedMenu.Arguments -cne $menuArgs -or $savedMenu.IconLocation -ine $menuIconLocation){
+  throw 'Could not verify the Echoes Start menu shortcut.'
+}
+
+if(!$syncedDesktop){
+if((Test-Path -LiteralPath $link) -and !$(if($browser){Test-WebLink $link}else{Test-CompanionLink $link})){
+  throw "The server was installed, but a different shortcut already uses $link. Move it and run Update-Server.ps1 again."
+}
 function Test-SavedShortcut{
   if($browser){return (Test-WebLink $link) -and [IO.File]::ReadAllText($link) -ceq $webShortcut}
   $saved=$shell.CreateShortcut($link)
@@ -189,6 +228,14 @@ if($(if($browser){Test-CompanionLink $otherLink}else{Test-WebLink $otherLink})){
   [EchoesDesktopLabel]::SHChangeNotify(0x1000,5,$desktop,[IntPtr]::Zero)
 }
 if(Test-PlayLink $legacyLink $legacyRoot 'Mirthwood.Play.exe'){Remove-Item -LiteralPath $legacyLink}
+} else {
+  Write-Output 'The Echoes shortcut is in the Start menu because the personal Desktop is synced with OneDrive.'
+  if((Test-CompanionLink $companionLink) -or (Test-WebLink $webLink) -or
+     (Test-PlayLink $previousLink $launcherRoot 'Mirthwood.Echoes.Play.exe') -or
+     (Test-PlayLink $legacyLink $legacyRoot 'Mirthwood.Play.exe')){
+    Write-Warning 'An older Echoes shortcut is still on the synced Desktop. Use Mirthwood Echoes in the Start menu.'
+  }
+}
 # Old launchers are generated files. Verify the foundation installer's fingerprints
 # before retiring them, and leave any independently added files or running copy alone.
 if((Test-Path -LiteralPath $legacyRoot -PathType Container) -and !(Get-Process -Name Mirthwood.Play -ErrorAction SilentlyContinue)){
@@ -227,4 +274,5 @@ foreach($old in @($generations | Select-Object -Skip 1)){
   if($running -contains (Join-Path $resolved 'Mirthwood.Echoes.Play.exe')){continue}
   Remove-Item -LiteralPath $resolved -Recurse -Force
 }
-Write-Output "Desktop shortcut: $displayName"
+Write-Output "Start menu shortcut: Mirthwood Echoes"
+if(!$syncedDesktop){Write-Output "Desktop shortcut: $displayName"}
