@@ -74,6 +74,12 @@ The intended in-game entry is the resident’s native **Talk** option. Use the r
 
 Use the same native brown overhead speech bubble for both speakers. The talk key focuses the bubble above the player. It grows as they type and pauses game time while editing. Use the native typeface at a slightly smaller size. Grow the paper to the right from its tail as the player types. Align the text on the left and wrap between words at the available width. Size the parchment around the rendered letters or waiting dots with a small inset and clearance for the tail. Keep each entire draft and delivered line in one box. Enter accepts a draft, opens a reply or dismisses a farewell. Escape cancels the draft. Restore the previous time state when the editor closes. Wrap each narrated action in single asterisks and render it in italics in game and in the journal. Keep ordinary speech in regular type and retain the original marked wording in the transcript. Have the selected conversation model identify commitments by either speaker in the same response as its spoken reply. Check each attributed quotation against the actual exchange, retain the proposal behind a short acceptance, and mark the relevant journal entry automatically. Keep detection controls out of the player interface. Record uncertainty when a review cannot be verified. A commitment and its fulfillment require separate evidence.
 
+## Releases
+
+- Every push or merge to `dev` publishes a beta GitHub pre-release. Every push or merge to `mirthwood-echoes` publishes a normal release. That push or merge authorizes its release; no separate release instruction is needed.
+- Take the tag, asset name and build command from `scripts/release-plan.py`. Keep the `Mirthwood-Echoes` release filenames.
+- Release notes list only player-facing changes. Dwemer maintainers follow the `dwemer-plugin-release` skill.
+
 ## Testing budget and shared test resources
 
 These rules keep one change from blocking every other change on the same machine.
