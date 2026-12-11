@@ -284,14 +284,26 @@ for line in sys.stdin:
                     raw=api("/api/saves/"+c+"/characters/"+a)
                     assert raw["components"][0]["data"]["future-key"][2]["nested"] is False
                     api("/api/options",headers={"Origin":"https://unrelated.invalid"},status=403)
-                    assert len(api("/api/providers"))==5
+                    catalog=api("/api/providers")
+                    assert len(catalog)==6 and api("/api/options")["provider"]=="ploofy"
+                    ploofy_path="/api/providers/ploofy"
+                    ploofy=api(ploofy_path)
+                    ploofy_url="https://ploofy.ai/llm/v1/chat/completions"
+                    assert ploofy["defaultModel"]=="swift" and ploofy["endpoint"]==ploofy_url and not ploofy["hasKey"]
+                    api(ploofy_path,{"defaultModel":"bard","apiKey":"ploofy-fixture-only","endpoint":"https://example.invalid"},"PUT",204)
+                    ploofy=api(ploofy_path)
+                    assert ploofy["defaultModel"]=="bard" and ploofy["endpoint"]==ploofy_url
+                    assert ploofy["hasKey"] and "ploofy-fixture-only" not in json.dumps(ploofy)
+                    api(ploofy_path,{"defaultModel":"swift","clearKey":True},"PUT",204)
+                    assert not api(ploofy_path)["hasKey"]
                     endpoint="http://127.0.0.1:"+str(model.server_port)+"/v1/chat/completions"
                     profile={"defaultModel":"town-default","conversation":"  ","memory":"archivist","endpoint":endpoint,"apiKey":"fixture-only"}
                     api("/api/providers/openai_compatible",profile,"PUT",204)
                     view=api("/api/providers/openai_compatible")
                     assert view["hasKey"] and "fixture-only" not in json.dumps(view) and view["memory"]=="archivist"
                     api("/api/options",{"provider":"openai_compatible","replyTokens":80,"dailyDays":2},"PUT",204)
-                    checked("5 provider IDs, per-purpose inheritance and secret masking")
+                    assert api("/api/options")["provider"]=="openai_compatible"
+                    checked("Ploofy defaults on fresh setup with a fixed endpoint, private key and editable model; saved provider choice is preserved")
                     w={"slot":0,"created":created,"player":"p","day":10}
                     message={"id":str(uuid.uuid4()),"world":w,"owner":"East-NPC","nativeId":"twin","kind":"work","description":"Gathered barley for the mill."}
                     api("/api/module/resolve",dict(message,owner=""),status=422)
@@ -353,12 +365,12 @@ for line in sys.stdin:
                     api("/api/providers/openai_compatible",profile,"PUT",204)
                     assert api("/api/providers/openai_compatible")["hasKey"] is False
                     checked("complete JSON fallback, interrupted-stream handling, credential origin binding")
-                    for provider in ["nanogpt","openrouter","ollama_cloud","codex_subscription"]:
+                    for provider in ["ploofy","nanogpt","openrouter","ollama_cloud","codex_subscription"]:
                         api("/api/providers/"+provider,{"defaultModel":"test-only"},"PUT",204)
                         api("/api/options",{"provider":provider,"replyTokens":80,"dailyDays":2},"PUT",204)
                         err=api("/api/dialogue",say("Hello."),status=409)
                         assert ("API key" if provider!="codex_subscription" else "subscription sign-in") in err["error"]
-                    checked("three named HTTP providers and the installed Codex app-server reject missing credentials before generation")
+                    checked("four named HTTP providers and the installed Codex app-server reject missing credentials before generation")
                     codex_path="/api/providers/codex_subscription"
                     assert api(codex_path)["codexHost"]=="service"
                     api(codex_path,{"defaultModel":"test-only","codexHost":"windows"},"PUT",204)

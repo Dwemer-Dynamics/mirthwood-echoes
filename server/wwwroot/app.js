@@ -128,7 +128,24 @@ async function providersPage(g) {
   }
   picker.onchange=()=>show().catch(e=>tell(e.message));
   await show();
-  apply([heading('LLM Provider / Models'),attach(el('div','form-layout'),form,aside)],g);
+  const keyLink = el('a', 'ploofy-key');
+  keyLink.href = 'https://ploofy.ai/portal?join=1';
+  keyLink.target = '_blank';
+  keyLink.rel = 'noopener noreferrer';
+  keyLink.title = 'Get a Ploofy key';
+  const logo = el('img');
+  logo.src = '/ploofy-key.png';
+  logo.alt = keyLink.title;
+  logo.width = logo.height = 76;
+  keyLink.append(logo);
+  keyLink.addEventListener('click', event => {
+    const companion = window.chrome?.webview;
+    if (!companion) return;
+    event.preventDefault();
+    if (event.isTrusted) companion.postMessage('openPloofyKey');
+  });
+  const title = attach(el('div', 'topline provider-title'), el('h2', '', 'LLM Provider / Models'), keyLink);
+  apply([title,attach(el('div','form-layout'),form,aside)],g);
 }
 function nativeTree(label,v) {
   if(v===null || typeof v!=='object')return attach(el('div','prop-value'),el('span','',label),el('span','',v===null?'null':v===''?'(empty string)':String(v)));

@@ -27,6 +27,10 @@ select,input:not([type=checkbox]),textarea{border:1px solid #a69f85;border-radiu
 .paste-field {display:flex;gap:.5rem;align-items:stretch}
 .paste-field input {min-width:0;flex:1}
 .paste-field button {flex:none}
+.topline.provider-title{display:grid;grid-template-columns:minmax(0,auto) auto;justify-content:start;align-items:center;gap:clamp(10px,2.4vw,28px)}
+.ploofy-key{background:#000;border-radius:8px}
+.ploofy-key img{display:block;width:clamp(54px,8vw,76px);height:auto}
+.ploofy-key:hover img{filter:brightness(1.1)}
 .desire-range {display:flex;align-items:center;gap:.8rem}
 .desire-range input[type=range] {flex:1;min-width:0;padding:.3rem 0;accent-color:var(--leaf)}
 .desire-range output {min-width:3.2em;text-align:right;color:var(--ink);font-variant-numeric:tabular-nums}

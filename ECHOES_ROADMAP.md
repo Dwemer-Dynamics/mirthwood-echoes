@@ -2,6 +2,9 @@
 
 ## Inbox
 
+- [ ] Offer Ploofy as the default text provider on new setups and link players to its key signup beside the provider settings heading.
+  On 2026-11-28 the Ploofy connector was prepared with the Swift model selected and the normal provider settings available. Authenticated Ploofy dialogue awaits the maintainer’s test key.
+
 - [ ] Keep the Windows launch shortcut usable when Echoes updates replace the launcher.
   On 2026-11-29 the updater was changed to refresh a per-user Start menu entry for either runtime and avoid writing to a OneDrive-synced personal Desktop. A Public Desktop shortcut can open the same Start menu entry.
 
