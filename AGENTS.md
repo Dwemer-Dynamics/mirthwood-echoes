@@ -14,7 +14,7 @@ By default, assign substantial work to separate user-visible build chats, one bu
 
 Plan the exact changed paths and run the [Echoes validator](scripts/validate-change.py) on the final committed source. Inspect the complete staged diff and exact message before committing. Open a draft PR for authorised publication and obtain an independent read-only Claude review of its exact head. Address findings and renew the evidence on changes. Merge only with user authority for that PR or batch, using `--match-head-commit`. Use PRs for promotion from `unstable` to `dev` and then to `mirthwood-echoes`. Never force-push, rewrite shared history or skip hooks. Use a revert PR to undo a merged change. Retain required evidence and packages in the Mirthwood project folder, `E:\CodexStorage\Projects\MirthwoodEchoes`, before removing a clean, released worktree. Preserve authorised chat archives under the current E: storage policy with verified originals and references. Use only `git worktree remove` without force and stop if Git refuses.
 
-Keep ordinary validation offline and scoped. Add new tests for a concrete regression or requirement. Keep build/test CI, version bumps, releases, external uploads, installation, game launch and live-provider tests under their respective user instructions. An authorised deployment installs the exact reviewed server package using its updater. The server reconciles the bundled module into the Steam installation. Protect saves, the Echoes database, provider settings, other mods and the visible companion's ownership of the services.
+Keep ordinary validation offline and scoped. Add new tests for a concrete regression or requirement. Keep build/test CI, version bumps, releases (except those under **Releases** below), external uploads, installation, game launch and live-provider tests under their respective user instructions. An authorised deployment installs the exact reviewed server package using its updater. The server reconciles the bundled module into the Steam installation. Protect saves, the Echoes database, provider settings, other mods and the visible companion's ownership of the services.
 
 Use [ECHOES_ROADMAP.md](ECHOES_ROADMAP.md) for the Echoes roadmap. Update an existing entry where possible. Put new work in Inbox unless the user names a priority or section. Keep requested values, open requirements and history. Check off an item only after implementation and appropriate verification, and add a dated progress note for material changes.
 
@@ -76,9 +76,9 @@ Use the same native brown overhead speech bubble for both speakers. The talk key
 
 ## Releases
 
-- Every push or merge to `dev` publishes a beta GitHub pre-release. Every push or merge to `mirthwood-echoes` publishes a normal release. That push or merge authorizes its release; no separate release instruction is needed.
-- Take the tag, asset name and build command from `scripts/release-plan.py`. Keep the `Mirthwood-Echoes` release filenames.
-- Release notes list only player-facing changes. Dwemer maintainers follow the `dwemer-plugin-release` skill.
+- Each authorized push or merge to `dev` publishes a beta GitHub pre-release. Each authorized push or merge to `mirthwood-echoes` publishes a normal release. That push or merge authorizes its release; no separate release instruction is needed. `unstable` has no release.
+- Take the tag, beta number, asset name and build command from `scripts/release-plan.py`. Keep the `Mirthwood-Echoes` release filenames. A release never authorizes a version bump.
+- Release notes list only player-facing changes. Agents follow the `dwemer-plugin-release` skill.
 
 ## Testing budget and shared test resources
 
