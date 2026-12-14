@@ -27,9 +27,15 @@ if($Channel -eq 'beta'){
 }
 $work=Join-Path $root '.work'
 $package=if($PackageDirectory){$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($PackageDirectory)}else{Join-Path $work 'Mirthwood-Echoes-Server'}
+$loaderPrefix=''
 if(!$ServerOnly){
   if(!(Test-Path -LiteralPath $LoaderZip -PathType Leaf)){throw "The verified loader archive is missing: $LoaderZip. Use -ServerOnly to build without the game module."}
-  if ((Get-FileHash -LiteralPath $LoaderZip).Hash -ne '93DD0EB72106E42D84FCA0B35ADD863A59ABFB9A5D894D942DF4C41633CE5434') { throw 'The supplied loader differs from the verified Mirthwood archive.' }
+  switch ((Get-FileHash -LiteralPath $LoaderZip).Hash) {
+    '93DD0EB72106E42D84FCA0B35ADD863A59ABFB9A5D894D942DF4C41633CE5434' { break }
+    # The published 0.9.0 package carries the same original loader. Never import its game module.
+    '88CD8660B68195393AA08D04C4160F9D08C4F85074645DEB4DF3782AFE83F94D' { $loaderPrefix='Mirthwood-Echoes-Server/app/bundle/' }
+    default { throw 'The supplied loader differs from the verified Mirthwood archive.' }
+  }
 }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $loader=Join-Path $work 'loader'
@@ -74,13 +80,20 @@ try {
   if(!$ServerOnly){
   [IO.Directory]::CreateDirectory($loader) | Out-Null
   $archive=[IO.Compression.ZipFile]::OpenRead($LoaderZip)
-  $payload=@($archive.Entries | Where-Object { $_.FullName -match '^BepInEx/core/[^/]+\.dll$|^(\.doorstop_version|doorstop_config\.ini|winhttp\.dll|BepInEx/config/BepInEx\.cfg)$' })
-  foreach($entry in $payload){
-    $local=Join-Path $loader $entry.FullName
+  $payload=@(foreach($entry in $archive.Entries){
+    if(!$entry.FullName.StartsWith($loaderPrefix,[StringComparison]::Ordinal)){continue}
+    $relative=$entry.FullName.Substring($loaderPrefix.Length)
+    if($relative -notmatch '^BepInEx/core/[^/]+\.dll$|^(\.doorstop_version|doorstop_config\.ini|winhttp\.dll|BepInEx/config/BepInEx\.cfg)$'){continue}
+    $local=Join-Path $loader $relative
     [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($local)) | Out-Null
     [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$local,$true)
-  }
-  dotnet build (Join-Path $root 'module') -c Release "-p:GameDir=$GameDir" "-p:LoaderCore=$loader\BepInEx\core" "-p:Version=$Version" "-p:InformationalVersion=$Release" -m:1 -p:UseSharedCompilation=false --nologo
+    $relative
+  })
+  # The game has one plugin path shared by all distributions. Keep the server's
+  # channel, repository revision and local symbol paths out of that DLL.
+  $moduleBuild=@("-p:Version=$Version","-p:InformationalVersion=$Version",
+    '-p:IncludeSourceRevisionInInformationalVersion=false','-p:DebugType=None')
+  dotnet build (Join-Path $root 'module') -c Release "-p:GameDir=$GameDir" "-p:LoaderCore=$loader\BepInEx\core" @moduleBuild -m:1 -p:UseSharedCompilation=false --nologo
   if($LASTEXITCODE){throw 'Module build failed.'}
   }
   dotnet publish (Join-Path $root 'server') -c Release "-p:Version=$Version" "-p:InformationalVersion=$Release" -m:1 -p:UseSharedCompilation=false -p:UseAppHost=false -o (Join-Path $package 'app') --nologo
@@ -93,7 +106,7 @@ try {
   $voicesPath='BepInEx/plugins/MirthwoodEchoes/Mirthwood-Echoes-Voices.zip'
   $cast=Get-Content -Raw -LiteralPath (Join-Path $root 'voices/cast.json') | ConvertFrom-Json
   $referencePaths=@((@($cast.voices.id)+'narrator') | ForEach-Object { "BepInEx/plugins/MirthwoodEchoes/Voices/$_.wav" })
-  $gamePaths=if($ServerOnly){@()}else{@($payload | ForEach-Object FullName)+$modulePath}
+  $gamePaths=if($ServerOnly){@()}else{$payload+$modulePath}
   $manifest=@(foreach($path in (@($gamePaths)+@($voicesPath)+$referencePaths)){
     $target=Join-Path $bundle $path
     [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target)) | Out-Null
