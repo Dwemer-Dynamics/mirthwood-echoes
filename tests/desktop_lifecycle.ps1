@@ -11,13 +11,21 @@ public static class EchoesWindowTest {
 '@
 $base='http://127.0.0.1:17841'
 $desktop=[Environment]::GetFolderPath('DesktopDirectory')
-$link=Join-Path $desktop 'Mirthwood Echoes.lnk'
+$desktopLink=Join-Path $desktop 'Mirthwood Echoes.lnk'
+$menuLink=Join-Path ([Environment]::GetFolderPath('Programs')) 'Mirthwood Echoes.lnk'
+$link=if(Test-Path -LiteralPath $menuLink -PathType Leaf){$menuLink}else{$desktopLink}
 $shortcut=(New-Object -ComObject WScript.Shell).CreateShortcut($link)
 $target=$shortcut.TargetPath
-$icon=Join-Path (Split-Path -Parent $target) 'mirthwood-echoes.ico'
-if($shortcut.IconLocation -ne "$icon,0" -or !(Test-Path -LiteralPath $icon -PathType Leaf)){throw 'Wrong Echoes shortcut icon.'}
-$folder=(New-Object -ComObject Shell.Application).Namespace($desktop)
-if($folder.ParseName('Mirthwood Echoes.lnk').Name -cne 'Mirthwood: Echoes'){throw 'Wrong Explorer display name.'}
+if([IO.Path]::GetFileName($target) -ne 'Mirthwood.Echoes.Play.exe' -or !(Test-Path -LiteralPath $target -PathType Leaf)){throw 'The Echoes companion shortcut target is missing.'}
+$icon=$shortcut.IconLocation -replace ',0$',''
+$folder=Split-Path -Parent $target
+$generationIcon=Join-Path $folder 'mirthwood-echoes.ico'
+$sharedIcon=Join-Path (Split-Path -Parent $folder) 'mirthwood-echoes.ico'
+if($icon -notin @($generationIcon,$sharedIcon) -or !(Test-Path -LiteralPath $icon -PathType Leaf)){throw 'Wrong Echoes shortcut icon.'}
+if($link -eq $desktopLink){
+    $folder=(New-Object -ComObject Shell.Application).Namespace($desktop)
+    if($folder.ParseName('Mirthwood Echoes.lnk').Name -cne 'Mirthwood: Echoes'){throw 'Wrong Explorer display name.'}
+}
 if(Get-Process -Name Mirthwood.Echoes.Play,Mirthwood -ErrorAction SilentlyContinue){throw 'Close Mirthwood and its companion before this lifecycle test.'}
 $gameExe=$null
 if($Play){
