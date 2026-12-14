@@ -57,6 +57,7 @@ def plan(paths):
             groups.add("package")
         elif (parts[0] == "docs" or parts[:2] == [".agents", "skills"]
               or parts[:2] == [".github", "workflows"] or name in {".gitattributes", ".gitignore"}
+              or name == "LICENSE" or (parts[:2] == ["assets", "readme"] and name.endswith(".png"))
               or (len(parts) == 1 and name.endswith(".md"))):
             groups.add("policy")
         else:
@@ -166,7 +167,13 @@ def check_sources(paths):
         if not path.is_file():  # A deleted path still contributes its component to the plan.
             continue
         suffix = path.suffix.lower()
-        if suffix == ".py":
+        if relative == "LICENSE":
+            if not path.read_text(encoding="utf-8-sig").strip():
+                raise ValueError("Empty license file")
+        elif relative.startswith("assets/readme/") and suffix == ".png":
+            if not path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
+                raise ValueError(f"Invalid README image: {relative}")
+        elif suffix == ".py":
             ast.parse(path.read_text(encoding="utf-8-sig"), filename=relative)
         elif suffix == ".json":
             json.loads(path.read_bytes())

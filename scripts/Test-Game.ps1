@@ -26,8 +26,14 @@ try {
 $control=$null
 try{$control=Invoke-RestMethod "$base/api/control" -TimeoutSec 2}catch{}
 if(($Launch -or $isolated) -and !$control){
-    $link=Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Mirthwood Echoes.lnk'
-    if(!(Test-Path -LiteralPath $link -PathType Leaf)){throw 'The Echoes desktop shortcut is missing. Run the server updater.'}
+    $shell=New-Object -ComObject WScript.Shell
+    $link=@('Programs','DesktopDirectory') | ForEach-Object {
+        Join-Path ([Environment]::GetFolderPath($_)) 'Mirthwood Echoes.lnk'
+    } | Where-Object {
+        (Test-Path -LiteralPath $_ -PathType Leaf) -and
+          [IO.Path]::GetFileName($shell.CreateShortcut($_).TargetPath) -eq 'Mirthwood.Echoes.Play.exe'
+    } | Select-Object -First 1
+    if(!$link){throw 'The Echoes companion shortcut is missing. Run the server updater.'}
     $openedWindow=!(Get-Process -Name Mirthwood.Echoes.Play -ErrorAction SilentlyContinue)
     Start-Process -FilePath $link
     for($i=0;$i -lt 45 -and !$control;$i++){
