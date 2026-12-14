@@ -254,6 +254,14 @@ def check(api, beat, world, campaign, residents, sql, calls, waiting, release, m
         prompt=next(call["messages"][0]["content"] for call in reversed(calls) if call["messages"][1]["content"]==query)
         return json.loads(prompt.split("\nRecall: ",1)[1]).get("conversationRecaps",[])
     def texts(items):return " ".join(r["note"].lower() for r in items)
+    # Only the delivered neutral answer should survive with the matching question.
+    stone_query = "Do you remember the river stone?"
+    stone = next(r for r in check_recall(averil, stone_query) if r["source"] == conditional["id"])
+    answer, = stone["reply"]
+    assert answer["source"] == stone["source"] and answer["position"] == 2
+    assert answer["speakerKey"] == averil and answer["toKey"] == "player"
+    assert "ruby" not in str(stone).lower() and "sometimes" not in str(stone).lower()
+    assert all(r["source"] != stone["source"] for r in check_recall(drystan, stone_query))
     def notes_by_source(words, expected):
         notes = check_recall(averil, words)
         print("Compacted roles", json.dumps(dict(query=words, recaps=notes)), flush=True)
