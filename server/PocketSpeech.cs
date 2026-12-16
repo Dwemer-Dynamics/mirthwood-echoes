@@ -10,13 +10,13 @@ public sealed record WordCue(int Ms,int End);
 public sealed record SpokenPart(string Voice,bool Narrated,int Start,int End,byte[] Audio,WordCue[] Cues,string Timing);
 
 // Dwemer owns the audio.cpp service. Echoes owns the recordings used as voice references.
-public sealed class PocketSpeech(VoiceCast cast) : IDisposable
+public sealed class PocketSpeech(VoiceCast cast) : IDisposable, IAsyncDisposable
 {
+    readonly SemaphoreSlim gate=new(1);
+    readonly WordAlignment words=new();
     readonly HttpClient http=new(new SocketsHttpHandler {
         UseProxy=false, AllowAutoRedirect=false, ConnectTimeout=TimeSpan.FromSeconds(2)
     }) { BaseAddress=new Uri("http://127.0.0.1:8086/"), Timeout=TimeSpan.FromSeconds(30) };
-    readonly SemaphoreSlim gate=new(1);
-    readonly WordAlignment words=new();
 
     public async Task<bool> Available(CancellationToken ct)
     {
@@ -30,35 +30,88 @@ public sealed class PocketSpeech(VoiceCast cast) : IDisposable
         catch(System.Text.Json.JsonException){return false;}
     }
 
+    // At most one speculative clip, never a backlog of guessed branches.
+    readonly object pendingLock = new();
+    (string Voice,string Line,Task<SpokenPart?> Clip,long Until)? pending;
+    // A clipped "Ah..." can sound like a squeak in isolation. Give the voice the
+    // next words, keeping every caption and word cue at its original offset.
+    static string SpeechPauses(string text) => Regex.Replace(text,
+        @"\b(ah+|oh+|ooh+|uh+|um+|eh+|hm+|mm+|huh)(\.{3,}|…)(?=[ \t]*\p{L})",
+        m=>m.Groups[1].Value + ",".PadRight(m.Groups[2].Length),
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    internal void Prepare(string voice,string text,CancellationToken ct)
+    {
+        text=SpeechPauses(text);
+        var first=Sections(text).FirstOrDefault();
+        if(voice.Length==0 || first.Action || first.End-first.Start is < 2 or > 180 || voice.Length>32 || ct.IsCancellationRequested)return;
+        var line=text[first.Start..first.End];
+        lock(pendingLock){
+            if(gate.CurrentCount==0 || pending is {} old && !old.Clip.IsCompleted)return;
+            pending=(voice,line,Task.Run(async () => {
+                try{
+                    if(!(await cast.Settings()).Enabled || !cast.Roster().Any(v=>v.Id==voice) ||
+                        !await gate.WaitAsync(0,ct))return null;
+                    try{return await Render(voice,line,0,false,ct);}
+                    finally{gate.Release();}
+                }catch(Exception){return null;}
+            }),Environment.TickCount64+30000);
+        }
+    }
+
     public async Task<SpokenPart[]> Speak(JsonObject input,CancellationToken ct)
     {
-        string voice=input.Required("voice",32), text=input.Required("text",1200);
-        if(!cast.Roster().Any(v=>v.Id==voice))throw new UserError("Unknown cast voice.");
+        var parts=new List<SpokenPart>();
+        await Stream(input,part=>{parts.Add(part);return Task.CompletedTask;},ct);
+        return parts.ToArray();
+    }
+
+    internal async Task Stream(JsonObject input,Func<SpokenPart,Task> send,CancellationToken ct)
+    {
+        string voice=input.Required("voice",32), text=SpeechPauses(input.Required("text",1200));
+        if(voice!="narrator"&&!cast.Roster().Any(v=>v.Id==voice))throw new UserError("Unknown cast voice.");
         if(!(await cast.Settings()).Enabled)throw new UserError("Voice playback is off.",409);
-        await gate.WaitAsync(ct);
         try{
-            var result=new List<SpokenPart>();
             foreach(var part in Sections(text)){
+                ct.ThrowIfCancellationRequested();
                 var line=text[part.Start..part.End];
                 string selected=part.Action?"narrator":voice;
-                var reference=cast.InstalledReference(selected);
-                // Dwemer audio.cpp requires a length-delimited request body.
-                byte[] payload=JsonSerializer.SerializeToUtf8Bytes(new {
-                    model="pocket-tts", input=line, voice_ref=reference, response_format="wav"
-                });
-                using var body=new ByteArrayContent(payload);
-                body.Headers.ContentType=new MediaTypeHeaderValue("application/json");
-                using var reply=await http.PostAsync("v1/audio/speech",body,ct);
-                if(!reply.IsSuccessStatusCode)throw new UserError($"Dwemer could not speak this line (HTTP {(int)reply.StatusCode}).",503);
-                byte[] wave=await reply.Content.ReadAsByteArrayAsync(ct);
-                var samples=ReadSamples(wave);
-                var cues=words.Align(line,samples,part.Start,Path.Combine(AppContext.BaseDirectory,"alignment"),out string timing);
-                result.Add(new(selected,part.Action,part.Start,part.End,wave,cues,timing));
+                Task<SpokenPart?>? prepared=null;
+                lock(pendingLock){
+                    if(pending is {} p && part.Start==0 && !part.Action && p.Until>Environment.TickCount64 &&
+                        p.Voice==selected && p.Line==line){
+                        prepared=p.Clip;
+                        pending=null;
+                    }
+                }
+                var clip=prepared==null?null:await prepared.WaitAsync(ct);
+                if(clip==null){
+                    await gate.WaitAsync(ct);
+                    try{clip=await Render(selected,line,part.Start,part.Action,ct);}
+                    finally{gate.Release();}
+                }else DialogueTimes.Hit();
+                await send(clip);
             }
-            return result.ToArray();
-        }catch(HttpRequestException){throw new UserError("Dwemer Pocket TTS is offline on port 8086.",503);}
+        }
+        catch(HttpRequestException){throw new UserError("Dwemer Pocket TTS is offline on port 8086.",503);}
         catch(OperationCanceledException) when(!ct.IsCancellationRequested){throw new UserError("Dwemer Pocket TTS took too long to respond.",503);}
-        finally{gate.Release();}
+    }
+
+    async Task<SpokenPart> Render(string selected,string line,int start,bool action,CancellationToken ct)
+    {
+        var reference=cast.InstalledReference(selected);
+        // Dwemer audio.cpp requires a length-delimited request body.
+        byte[] payload=JsonSerializer.SerializeToUtf8Bytes(new {
+            model="pocket-tts", input=line, voice_ref=reference, response_format="wav"
+        });
+        using var body=new ByteArrayContent(payload);
+        body.Headers.ContentType=new MediaTypeHeaderValue("application/json");
+        using var reply=await http.PostAsync("v1/audio/speech",body,ct);
+        if(!reply.IsSuccessStatusCode)throw new UserError($"Dwemer could not speak this line (HTTP {(int)reply.StatusCode}).",503);
+        byte[] wave=await reply.Content.ReadAsByteArrayAsync(ct);
+        var samples=ReadSamples(wave);
+        var cues=words.Align(line,samples,start,Path.Combine(AppContext.BaseDirectory,"alignment"),out string timing);
+        return new(selected,action,start,start+line.Length,wave,cues,timing);
     }
 
     static float[] ReadSamples(byte[] wave)
@@ -80,7 +133,7 @@ public sealed class PocketSpeech(VoiceCast cast) : IDisposable
                 at+=8+size+(size&1);
             }
         }
-        throw new UserError("Dwemer returned an unreadable speech recording.",502);
+        throw new UserError("Pocket TTS received an unreadable speech recording.",502);
     }
 
     static List<(int Start,int End,bool Action)> Sections(string text)
@@ -101,5 +154,18 @@ public sealed class PocketSpeech(VoiceCast cast) : IDisposable
         }
         Add(at,text.Length,false);return sections;
     }
-    public void Dispose(){http.Dispose();words.Dispose();gate.Dispose();}
+    public async ValueTask DisposeAsync()
+    {
+        Task? last;
+        lock(pendingLock)last=pending?.Clip;
+        if(last!=null)await last;
+        Dispose();
+    }
+
+    public void Dispose()
+    {
+        http.Dispose();
+        words.Dispose();
+        gate.Dispose();
+    }
 }
