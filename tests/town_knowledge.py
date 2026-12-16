@@ -130,7 +130,7 @@ def check_towns(api, model, campaign, roster, world):
             background, separator, instructions = system["content"].partition("\n\n")
             assert separator and instructions and background.startswith(heading)
             assert all(detail in background for detail in ("no central government or armies",
-                       "little protection from monsters and predators", "Anya", "Elven", "Kelsyr"))
+                       "little protection from monsters and predators", "Anya", "nobody knows who left the ruins", "Kelsyr"))
             assert not any(place in background for place in ("Hazy Hag", "Brightoak", "Ashmire", "Crossroads", "Greyshore"))
 
 
