@@ -3,6 +3,7 @@
 ## Inbox
 
 - [ ] Keep shop schedules and overheard conversations in sync across both editions.
+  2026-12-15 · Prepare 0.9.3 for both editions. A fresh profile can upgrade the verified 0.9.2 plugin while preserving modified copies.
   2026-12-15 · Prepare 0.9.2 for both editions. Recognize the original 0.9.1 game plugin on first launch and keep independently modified copies intact.
   2026-12-15 · Bring the shared shop hours, work positions, town knowledge, tavern routines and resident conversations to Dwemer. Nearby speakers wait for each other, with smaller automatic pitch changes. Check the streamed voice path with Dwemer’s speech service separately.
 
