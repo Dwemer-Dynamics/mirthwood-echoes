@@ -2,6 +2,10 @@
 
 ## Inbox
 
+- [ ] Keep shop schedules and overheard conversations in sync across both editions.
+  2026-12-15 · Prepare 0.9.2 for both editions. Recognize the original 0.9.1 game plugin on first launch and keep independently modified copies intact.
+  2026-12-15 · Bring the shared shop hours, work positions, town knowledge, tavern routines and resident conversations to Dwemer. Nearby speakers wait for each other, with smaller automatic pitch changes. Check the streamed voice path with Dwemer’s speech service separately.
+
 - [ ] Offer Ploofy as the default text provider on new setups and link players to its key signup beside the provider settings heading.
   On 2026-11-28 the Ploofy connector was prepared with the Swift model selected and the normal provider settings available. Authenticated Ploofy dialogue awaits the maintainer’s test key.
 

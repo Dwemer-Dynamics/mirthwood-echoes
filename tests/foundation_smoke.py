@@ -446,6 +446,23 @@ for line in sys.stdin:
                         if namesake["key"]!=discovered["actor"]:
                             assert "red scarf" not in json.dumps(api(late_base+namesake["key"]+"/history/interactions"))
                     checked("an event arriving before roster import reaches only the newly matched resident once")
+                    from town_knowledge import add_residents, check_rotation, check_towns
+                    api("/api/providers/openai_compatible",dict(profile,endpoint=endpoint,apiKey="fixture-only",memory="archivist"),"PUT",204)
+                    api("/api/options",dict(provider="openai_compatible",replyTokens=80,dailyDays=2),"PUT",204)
+                    town_save=fixture_save(saves,5,created)
+                    town_data=json.loads(town_save.read_bytes())
+                    add_residents(town_data["saveData"])
+                    town_save.write_text(json.dumps(town_data))
+                    original=town_save.read_bytes()
+                    api("/api/saves/refresh",{})
+                    campaign=next(row["id"] for row in api("/api/saves") if row["slot"]==5)
+                    speakers={row["owner"]:row["key"] for row in api(f"/api/saves/{campaign}/characters")}
+                    world=dict(slot=5,created=created,player="p",day=10,memorySession=str(uuid.uuid4()),cueHead=None)
+                    api("/api/module/heartbeat",dict(version="fixture",world=world))
+                    check_towns(api,Model,campaign,speakers,world)
+                    check_rotation(api,Model,campaign,speakers,world)
+                    assert town_save.read_bytes()==original
+                    checked("settlement histories, posted shifts and dialogue-only background")
                     print("Test groups:",len(tests),"· local fixture calls:",len(Model.calls),flush=True)
                 except BaseException:
                     log.flush(); log.seek(0); print(log.read()[-3000:],file=sys.stderr); raise
